@@ -116,6 +116,8 @@ export default function App() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<FirebaseUserProfile | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
+  const [syncedUid, setSyncedUid] = useState<string | null>(null);
+  const [firestoreError, setFirestoreError] = useState<Error | null>(null);
   const [refreshingStatus, setRefreshingStatus] = useState(false);
   const syncedSessionUidRef = useRef<string | null>(null);
 
@@ -229,6 +231,7 @@ export default function App() {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (!user) {
         syncedSessionUidRef.current = null;
+        setSyncedUid(null);
         setFirebaseUser(null);
         setUserProfile(null);
         setPendingUsersCount(0);
@@ -242,6 +245,7 @@ export default function App() {
         try {
           const synced = await syncUserOnSignIn(user, selectedDeviceId);
           setUserProfile(synced);
+          setSyncedUid(user.uid);
           if (
             synced.requestedDeviceId &&
             allDevices.some((d) => d.id === synced.requestedDeviceId)
@@ -249,17 +253,22 @@ export default function App() {
             setSelectedDeviceId(synced.requestedDeviceId);
           }
         } catch (err) {
-          console.error('Failed syncing Firebase user profile on auth restore:', err);
+          syncedSessionUidRef.current = null;
+          setFirestoreError(err instanceof Error ? err : new Error(String(err)));
         }
+      } else {
+        setSyncedUid(user.uid);
       }
       setAuthChecking(false);
     });
     return () => unsubscribe();
   }, []);
 
-  // Subscribe to own user profile in Firestore so pending/approved/blocked transitions happen live
+  // Subscribe to own user profile in Firestore once synced so pending/approved/blocked transitions happen live
   useEffect(() => {
-    if (!firebaseUser) return;
+    if (!firebaseUser || !firebaseUser.emailVerified || syncedUid !== firebaseUser.uid) {
+      return;
+    }
     const userPath = `users/${firebaseUser.uid}`;
     const unsubscribe = onSnapshot(
       doc(db, 'users', firebaseUser.uid),
@@ -269,15 +278,21 @@ export default function App() {
         }
       },
       (err) => {
-        handleFirestoreError(err, OperationType.GET, userPath);
+        try {
+          handleFirestoreError(err, OperationType.GET, userPath);
+        } catch (caught) {
+          setFirestoreError(caught instanceof Error ? caught : new Error(String(caught)));
+        }
       }
     );
     return () => unsubscribe();
-  }, [firebaseUser]);
+  }, [firebaseUser, syncedUid]);
 
-  // Subscribe to Firestore device catalog overrides once authenticated
+  // Subscribe to Firestore device catalog overrides once authenticated & synced
   useEffect(() => {
-    if (!firebaseUser || !firebaseUser.emailVerified) return;
+    if (!firebaseUser || !firebaseUser.emailVerified || syncedUid !== firebaseUser.uid) {
+      return;
+    }
     const unsubscribe = onSnapshot(
       collection(db, 'catalogDevices'),
       (snap) => {
@@ -323,16 +338,24 @@ export default function App() {
         setCatalogOverrides({ upsertedDevices, removedIds });
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'catalogDevices');
+        try {
+          handleFirestoreError(err, OperationType.LIST, 'catalogDevices');
+        } catch (caught) {
+          setFirestoreError(caught instanceof Error ? caught : new Error(String(caught)));
+        }
       }
     );
     return () => unsubscribe();
-  }, [firebaseUser]);
+  }, [firebaseUser, syncedUid]);
 
   // Live pending count badge for pucuz999@gmail.com
   const isVerifiedAdmin = isAdminUser(firebaseUser);
   useEffect(() => {
-    if (!firebaseUser || !isVerifiedAdmin) {
+    if (
+      !firebaseUser ||
+      !isVerifiedAdmin ||
+      syncedUid !== firebaseUser.uid
+    ) {
       setPendingUsersCount(0);
       return;
     }
@@ -343,11 +366,15 @@ export default function App() {
         setPendingUsersCount(snap.size);
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'users');
+        try {
+          handleFirestoreError(err, OperationType.LIST, 'users');
+        } catch (caught) {
+          setFirestoreError(caught instanceof Error ? caught : new Error(String(caught)));
+        }
       }
     );
     return () => unsubscribe();
-  }, [firebaseUser, isVerifiedAdmin]);
+  }, [firebaseUser, isVerifiedAdmin, syncedUid]);
 
   useEffect(() => {
     try {
@@ -394,6 +421,7 @@ export default function App() {
 
   const handleAuthComplete = (user: User, profile: FirebaseUserProfile) => {
     syncedSessionUidRef.current = user.uid;
+    setSyncedUid(user.uid);
     setFirebaseUser(user);
     setUserProfile(profile);
     if (
@@ -410,6 +438,7 @@ export default function App() {
     try {
       const fresh = await syncUserOnSignIn(firebaseUser, selectedDeviceId);
       setUserProfile(fresh);
+      setSyncedUid(firebaseUser.uid);
     } finally {
       setRefreshingStatus(false);
     }
@@ -418,6 +447,7 @@ export default function App() {
   const handleLogout = async () => {
     await signOutFirebase(firebaseUser);
     syncedSessionUidRef.current = null;
+    setSyncedUid(null);
     setFirebaseUser(null);
     setUserProfile(null);
     setPendingUsersCount(0);
@@ -598,6 +628,10 @@ export default function App() {
       `Applied & launched ${selectedDevice.brand} ${selectedDevice.model} (General ${sensitivityOverrides.general}, DPI ${calibration.dpiValue})`
     );
   };
+
+  if (firestoreError) {
+    throw firestoreError;
+  }
 
   if (authChecking) {
     return (
@@ -902,6 +936,25 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            {isVerifiedAdmin && (
+              <button
+                type="button"
+                onClick={() => navigateTo(isAdminRoute ? '/' : '/admin')}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  isAdminRoute
+                    ? 'border-orange-500/60 bg-orange-500/15 text-orange-300'
+                    : 'border-slate-700 bg-[#161C2B] text-slate-200 hover:border-orange-500/60 hover:text-white'
+                }`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-orange-400" />
+                <span>{isAdminRoute ? 'Studio' : 'Requests'}</span>
+                {pendingUsersCount > 0 && (
+                  <span className="rounded bg-orange-500 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-950">
+                    {pendingUsersCount}
+                  </span>
+                )}
+              </button>
+            )}
             <PWAInstallButton />
             <button
               type="button"
@@ -915,6 +968,27 @@ export default function App() {
         </header>
 
         <main className="mx-auto w-full max-w-[1240px] flex-1 px-4 py-6 sm:px-8 sm:py-8">
+          {isVerifiedAdmin && !isAdminRoute && pendingUsersCount > 0 && (
+            <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-amber-500/40 bg-amber-950/20 px-4 py-3">
+              <div className="flex items-center gap-2.5 text-xs text-amber-200">
+                <ShieldCheck className="h-4 w-4 text-amber-400 shrink-0" />
+                <span>
+                  <strong className="font-semibold text-white">
+                    {pendingUsersCount} pending user request{pendingUsersCount > 1 ? 's' : ''}
+                  </strong>{' '}
+                  waiting for approval in Firestore.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigateTo('/admin')}
+                className="inline-flex items-center justify-center rounded-lg bg-amber-400 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-300 transition-colors shrink-0"
+              >
+                Review Requests (/admin)
+              </button>
+            </div>
+          )}
+
           {isAdminRoute && isVerifiedAdmin ? (
             <AdminPanelView
               currentUser={firebaseUser}

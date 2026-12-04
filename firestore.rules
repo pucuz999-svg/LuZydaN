@@ -17,7 +17,7 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerified() && request.auth.token.email == 'pucuz999@gmail.com';
+      return isVerified() && request.auth.token.email.lower() == 'pucuz999@gmail.com';
     }
 
     function isOwner(userId) {
@@ -57,6 +57,7 @@ service cloud.firestore {
         'status',
         'role',
         'requestedDeviceId',
+        'requestNote',
         'createdAt',
         'lastLoginAt',
         'updatedAt'
@@ -68,6 +69,7 @@ service cloud.firestore {
       && data.status in ['pending', 'approved', 'blocked']
       && data.role in ['user', 'admin']
       && data.requestedDeviceId is string && data.requestedDeviceId.size() >= 1 && data.requestedDeviceId.size() <= 64
+      && (!('requestNote' in data) || (data.requestNote is string && data.requestNote.size() <= 200))
       && data.createdAt is timestamp
       && data.lastLoginAt is timestamp
       && data.updatedAt is timestamp;
@@ -188,7 +190,7 @@ service cloud.firestore {
         && isValidUserProfile(incoming())
         && incoming().uid == userId
         && incoming().uid == request.auth.uid
-        && incoming().email == request.auth.token.email
+        && incoming().email.lower() == request.auth.token.email.lower()
         && incoming().createdAt == request.time
         && incoming().lastLoginAt == request.time
         && incoming().updatedAt == request.time
@@ -214,7 +216,8 @@ service cloud.firestore {
               'lastLoginAt',
               'displayName',
               'photoURL',
-              'requestedDeviceId'
+              'requestedDeviceId',
+              'requestNote'
             ])
           ) || (
             isOwner(userId)
@@ -226,7 +229,8 @@ service cloud.firestore {
               'updatedAt',
               'displayName',
               'photoURL',
-              'requestedDeviceId'
+              'requestedDeviceId',
+              'requestNote'
             ])
           )
         );
@@ -243,7 +247,7 @@ service cloud.firestore {
         && isValidId(logId)
         && isValidActivityLog(incoming())
         && incoming().userId == request.auth.uid
-        && incoming().userEmail == request.auth.token.email
+        && incoming().userEmail.lower() == request.auth.token.email.lower()
         && incoming().createdAt == request.time
         && (isAdmin() || (incoming().action != 'admin_approve_user' && incoming().action != 'admin_block_user'))
         && exists(/databases/$(database)/documents/users/$(request.auth.uid));

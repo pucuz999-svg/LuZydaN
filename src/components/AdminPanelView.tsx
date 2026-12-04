@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Check,
@@ -447,6 +447,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [logs, setLogs] = useState<ActivityLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [listenerError, setListenerError] = useState<Error | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
 
   const [userSearch, setUserSearch] = useState('');
@@ -467,27 +468,39 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [bulkInput, setBulkInput] = useState('');
   const [catalogSaving, setCatalogSaving] = useState(false);
 
-  // Real-time Firestore listener: all users
+  const pendingCountCallbackRef = useRef(onPendingCountChange);
   useEffect(() => {
-    const usersQuery = query(collection(db, 'users'), orderBy('lastLoginAt', 'desc'));
+    pendingCountCallbackRef.current = onPendingCountChange;
+  }, [onPendingCountChange]);
+
+  // Real-time Firestore listener: all users (no orderBy filter so no docs are omitted)
+  useEffect(() => {
     const unsubscribe = onSnapshot(
-      usersQuery,
+      collection(db, 'users'),
       (snapshot) => {
-        const list = snapshot.docs.map((d) =>
-          mapUserDoc(d.id, d.data() as Record<string, unknown>)
-        );
+        const list = snapshot.docs
+          .map((d) => mapUserDoc(d.id, d.data() as Record<string, unknown>))
+          .sort((a, b) => {
+            const timeA = a.lastLoginAt || a.createdAt || '';
+            const timeB = b.lastLoginAt || b.createdAt || '';
+            return timeB.localeCompare(timeA);
+          });
         setUsers(list);
         setLoading(false);
         const pendingCount = list.filter((u) => u.status === 'pending').length;
-        onPendingCountChange?.(pendingCount);
+        pendingCountCallbackRef.current?.(pendingCount);
       },
       (err) => {
         setLoading(false);
-        handleFirestoreError(err, OperationType.LIST, 'users');
+        try {
+          handleFirestoreError(err, OperationType.LIST, 'users');
+        } catch (caught) {
+          setListenerError(caught instanceof Error ? caught : new Error(String(caught)));
+        }
       }
     );
     return () => unsubscribe();
-  }, [onPendingCountChange]);
+  }, []);
 
   // Real-time Firestore listener: user & admin actions
   useEffect(() => {
@@ -517,11 +530,19 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         setLogs(entries);
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'activityLogs');
+        try {
+          handleFirestoreError(err, OperationType.LIST, 'activityLogs');
+        } catch (caught) {
+          setListenerError(caught instanceof Error ? caught : new Error(String(caught)));
+        }
       }
     );
     return () => unsubscribe();
   }, []);
+
+  if (listenerError) {
+    throw listenerError;
+  }
 
   const logsByUserId = useMemo(() => {
     const map: Record<string, ActivityLogEntry[]> = {};
@@ -870,9 +891,86 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         </div>
       )}
 
-      {/* TAB 1: USERS LIST */}
+      {/* TAB 1: USERS LIST & REAL-TIME REQUESTS */}
       {sectionTab === 'users' && (
         <div className="space-y-4">
+          {/* Highlighted Real-Time Pending Requests Queue */}
+          {counts.pending > 0 && statusFilter !== 'approved' && statusFilter !== 'blocked' && (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-950/15 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Clock className="h-4 w-4 text-amber-400" />
+                  <h2 className="text-sm font-semibold text-amber-200">
+                    Pending Access Requests ({counts.pending})
+                  </h2>
+                </div>
+                <span className="font-mono text-[11px] text-amber-300/90">
+                  Real-time Firestore queue
+                </span>
+              </div>
+              <div className="space-y-2.5">
+                {users
+                  .filter((u) => u.status === 'pending')
+                  .map((u) => {
+                    const reqDevice = devices.find((d) => d.id === u.requestedDeviceId);
+                    return (
+                      <div
+                        key={`pending-${u.uid}`}
+                        className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-lg border border-amber-500/25 bg-[#0B0E14] px-3.5 py-3"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-semibold text-white">
+                              {u.displayName}
+                            </span>
+                            <span className="font-mono text-xs text-amber-300 break-all">
+                              {u.email}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-400">
+                            Requested device:{' '}
+                            <span className="text-slate-200 font-medium">
+                              {reqDevice
+                                ? `${reqDevice.brand} ${reqDevice.model}`
+                                : u.requestedDeviceId}
+                            </span>
+                            {' · '}
+                            Sent {formatRelativeTime(u.createdAt || u.lastLoginAt)}
+                          </p>
+                          {u.requestNote && (
+                            <p className="text-xs text-orange-300">
+                              Note: &ldquo;{u.requestNote}&rdquo;
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={updatingUid === u.uid}
+                            onClick={() => handleSetUserStatus(u, 'approved')}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-40 transition-colors"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            disabled={updatingUid === u.uid}
+                            onClick={() => handleSetUserStatus(u, 'blocked')}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-500/90 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-40 transition-colors"
+                          >
+                            <ShieldOff className="h-3.5 w-3.5" />
+                            Block
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="relative flex-1 max-w-md">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
@@ -966,6 +1064,12 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                           <p className="font-mono text-xs text-slate-300 break-all">
                             {u.email}
                           </p>
+
+                          {u.requestNote && (
+                            <p className="text-xs text-orange-300">
+                              Request note: &ldquo;{u.requestNote}&rdquo;
+                            </p>
+                          )}
 
                           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400">
                             <span className="inline-flex items-center gap-1">

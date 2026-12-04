@@ -180,6 +180,7 @@ export interface FirebaseUserProfile {
   status: UserApprovalStatus;
   role: UserRole | 'user';
   requestedDeviceId: string;
+  requestNote?: string;
   createdAt: string | null;
   lastLoginAt: string | null;
   updatedAt: string | null;

@@ -46,6 +46,11 @@
           "minLength": 1,
           "maxLength": 64
         },
+        "requestNote": {
+          "type": "string",
+          "description": "Optional access request note provided by the user on sign-up.",
+          "maxLength": 200
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

@@ -20,6 +20,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   onAuthComplete,
 }) => {
   const [selectedDeviceId, setSelectedDeviceId] = useState('samsung-a54');
+  const [requestNote, setRequestNote] = useState('');
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,7 +34,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setError(null);
     setSigningIn(true);
     try {
-      const { user, profile } = await signInWithGoogle(selectedDeviceId);
+      const { user, profile } = await signInWithGoogle(selectedDeviceId, requestNote);
       onAuthComplete(user, profile);
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
@@ -91,11 +92,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
           ) : (
             <div>
               <h2 className="text-base font-semibold text-white">
-                Sign In with Google
+                Sign In or Request Access
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-slate-400">
-                New sign-ups are registered in Firestore with status{' '}
-                <span className="font-mono text-amber-300">pending</span> and wait for Admin approval before unlocking the studio. Approved users enter immediately.
+                New users are sent to the Admin in real time with status{' '}
+                <span className="font-mono text-amber-300">pending</span> and unlock automatically once approved. Approved users enter immediately.
               </p>
             </div>
           )}
@@ -110,26 +111,46 @@ export const LoginView: React.FC<LoginViewProps> = ({
           )}
 
           {!isAdminRoute && (
-            <div className="mt-5">
-              <label
-                htmlFor="signup-device"
-                className="flex items-center gap-1.5 text-xs font-medium text-slate-300"
-              >
-                <Smartphone className="h-3.5 w-3.5 text-orange-400" />
-                Preferred Device (for new sign-ups)
-              </label>
-              <select
-                id="signup-device"
-                value={selectedDeviceId}
-                onChange={(e) => setSelectedDeviceId(e.target.value)}
-                className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#0B0E14] px-3.5 py-2.5 text-sm text-white focus:border-orange-500 focus:outline-none"
-              >
-                {devices.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.brand} {d.model}
-                  </option>
-                ))}
-              </select>
+            <div className="mt-5 space-y-3.5">
+              <div>
+                <label
+                  htmlFor="signup-device"
+                  className="flex items-center gap-1.5 text-xs font-medium text-slate-300"
+                >
+                  <Smartphone className="h-3.5 w-3.5 text-orange-400" />
+                  Preferred Device (for new sign-ups)
+                </label>
+                <select
+                  id="signup-device"
+                  value={selectedDeviceId}
+                  onChange={(e) => setSelectedDeviceId(e.target.value)}
+                  className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#0B0E14] px-3.5 py-2.5 text-sm text-white focus:border-orange-500 focus:outline-none"
+                >
+                  {devices.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.brand} {d.model}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="signup-note"
+                  className="block text-xs font-medium text-slate-300"
+                >
+                  Request Note (optional)
+                </label>
+                <input
+                  id="signup-note"
+                  type="text"
+                  maxLength={200}
+                  value={requestNote}
+                  onChange={(e) => setRequestNote(e.target.value)}
+                  placeholder="In-game name or note for Admin..."
+                  className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#0B0E14] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-orange-500 focus:outline-none"
+                />
+              </div>
             </div>
           )}
 

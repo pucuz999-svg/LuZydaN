@@ -134,6 +134,7 @@ export function mapUserDoc(
       typeof data.requestedDeviceId === 'string' && data.requestedDeviceId
         ? data.requestedDeviceId
         : 'samsung-a54',
+    requestNote: typeof data.requestNote === 'string' ? data.requestNote : '',
     createdAt: formatTimestampToIso(data.createdAt),
     lastLoginAt: formatTimestampToIso(data.lastLoginAt),
     updatedAt: formatTimestampToIso(data.updatedAt),
@@ -178,15 +179,19 @@ export async function logUserAction(
   }
 }
 
-export async function syncUserOnSignIn(
+const pendingSyncByUid = new Map<string, Promise<FirebaseUserProfile>>();
+
+async function performSyncUserOnSignIn(
   user: User,
-  preferredDeviceId = 'samsung-a54'
+  preferredDeviceId = 'samsung-a54',
+  requestNote = ''
 ): Promise<FirebaseUserProfile> {
   const userPath = `users/${user.uid}`;
   const userRef = doc(db, 'users', user.uid);
   const safeName = buildSafeDisplayName(user);
   const safePhoto = (user.photoURL || '').trim().slice(0, 500);
   const safeDevice = (preferredDeviceId || 'samsung-a54').trim().slice(0, 64) || 'samsung-a54';
+  const safeNote = requestNote.trim().slice(0, 200);
   const admin = isAdminUser(user);
 
   let existingSnap;
@@ -208,6 +213,7 @@ export async function syncUserOnSignIn(
         status: initialStatus,
         role: initialRole,
         requestedDeviceId: safeDevice,
+        ...(safeNote ? { requestNote: safeNote } : {}),
         createdAt: serverTimestamp(),
         lastLoginAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -221,7 +227,7 @@ export async function syncUserOnSignIn(
       'signup',
       admin
         ? `Admin account registered (${user.email})`
-        : `Signed up with status 'pending' (device: ${safeDevice})`
+        : `Requested access (status 'pending', device: ${safeDevice}${safeNote ? `, note: ${safeNote}` : ''})`
     );
 
     try {
@@ -241,6 +247,7 @@ export async function syncUserOnSignIn(
       status: initialStatus,
       role: initialRole,
       requestedDeviceId: safeDevice,
+      requestNote: safeNote,
       createdAt: new Date().toISOString(),
       lastLoginAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -255,6 +262,7 @@ export async function syncUserOnSignIn(
       photoURL: safePhoto,
       lastLoginAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
+      ...(safeNote && !admin ? { requestNote: safeNote } : {}),
       ...(admin && (current.status !== 'approved' || current.role !== 'admin')
         ? { status: 'approved', role: 'admin' }
         : {}),
@@ -281,11 +289,30 @@ export async function syncUserOnSignIn(
   return current;
 }
 
+export async function syncUserOnSignIn(
+  user: User,
+  preferredDeviceId = 'samsung-a54',
+  requestNote = ''
+): Promise<FirebaseUserProfile> {
+  const existing = pendingSyncByUid.get(user.uid);
+  if (existing) {
+    return existing;
+  }
+  const syncPromise = performSyncUserOnSignIn(user, preferredDeviceId, requestNote).finally(
+    () => {
+      pendingSyncByUid.delete(user.uid);
+    }
+  );
+  pendingSyncByUid.set(user.uid, syncPromise);
+  return syncPromise;
+}
+
 export async function signInWithGoogle(
-  preferredDeviceId = 'samsung-a54'
+  preferredDeviceId = 'samsung-a54',
+  requestNote = ''
 ): Promise<{ user: User; profile: FirebaseUserProfile }> {
   const credential = await signInWithPopup(auth, googleProvider);
-  const profile = await syncUserOnSignIn(credential.user, preferredDeviceId);
+  const profile = await syncUserOnSignIn(credential.user, preferredDeviceId, requestNote);
   return { user: credential.user, profile };
 }
 
