@@ -71,6 +71,37 @@ class ExampleUnitTest {
   }
 
   @Test
+  fun realmeAndNarzoDevicesAndBestDrag_produceValidCalibrations() {
+    val realmeDevices = DEVICE_CATALOG.filter { it.brand.equals("Realme", ignoreCase = true) }
+    val narzoDevices = realmeDevices.filter { it.model.contains("narzo", ignoreCase = true) }
+    val samsungDevices = DEVICE_CATALOG.filter { it.brand.equals("Samsung", ignoreCase = true) }
+
+    assertTrue(realmeDevices.size >= 50)
+    assertTrue(narzoDevices.size >= 20)
+    assertTrue(samsungDevices.size >= 60)
+
+    realmeDevices.forEach { device ->
+      assertTrue(device.presetSensitivity != null)
+      val out = calculateCalibration(device, PlaystyleId.BALANCED, GripType.TWO_FINGER, RangeBias.MID)
+      assertTrue(out.sensitivity.general in 120..200)
+      assertTrue(out.fireButtonSize in 38..62)
+      assertTrue(buildOptimizationChecklist(device).any { it.id == "realme-gamespace" })
+
+      val drag = calculateBestDragHeadshot(device, GripType.TWO_FINGER)
+      assertTrue(drag.sensitivity.general in 168..200)
+      assertTrue(drag.sensitivity.redDot in 156..198)
+      assertTrue(drag.fireButtonSize in 42..52)
+    }
+
+    samsungDevices.forEach { device ->
+      val drag = calculateBestDragHeadshot(device, GripType.FOUR_FINGER)
+      assertTrue(drag.sensitivity.general in 168..200)
+      assertTrue(drag.sensitivity.redDot in 156..198)
+      assertTrue(drag.fireButtonSize in 42..52)
+    }
+  }
+
+  @Test
   fun localAuthCrypto_validatesEmailAndPasswordHash() {
     assertTrue(LocalAuthCrypto.isValidEmail("player@gmail.com"))
     assertFalse(LocalAuthCrypto.isValidEmail("invalid-email"))

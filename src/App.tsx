@@ -533,6 +533,29 @@ export default function App() {
     recordAction('view_tab', `Loaded preset "${profile.name}"`);
   };
 
+  const handleApplyBestDragPreset = (
+    recommendedPlaystyle: PlaystyleId,
+    sensitivity: SensitivityValues,
+    fireButtonSize: number
+  ) => {
+    const sameContext = playstyle === recommendedPlaystyle && rangeBias === 'mid';
+    if (sameContext) {
+      setSensitivityOverrides(sensitivity);
+      setFireButtonOverride(fireButtonSize);
+    } else {
+      pendingProfileOverrideRef.current = {
+        sensitivity,
+        fireButtonSize,
+      };
+      setPlaystyle(recommendedPlaystyle);
+      setRangeBias('mid');
+    }
+    recordAction(
+      'update_sensitivity',
+      `Applied Best Drag Headshot (${recommendedPlaystyle}) for ${selectedDevice.brand} ${selectedDevice.model}`
+    );
+  };
+
   const handleToggleChecklistStep = (stepId: string) => {
     setChecklistMap((prev) => {
       const current = prev[selectedDevice.id] ?? [];
@@ -1025,6 +1048,7 @@ export default function App() {
                     );
                   }}
                   onSaveProfile={handleSaveProfile}
+                  onApplyBestDragPreset={handleApplyBestDragPreset}
                 />
               )}
 
@@ -1042,6 +1066,8 @@ export default function App() {
 
               {activeTab === 'drag-lab' && (
                 <DragHeadshotLab
+                  device={selectedDevice}
+                  grip={grip}
                   sensitivity={sensitivityOverrides}
                   fireButtonSize={fireButtonOverride}
                 />

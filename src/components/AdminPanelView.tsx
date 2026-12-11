@@ -62,7 +62,7 @@ interface AdminPanelViewProps {
 
 type AdminSectionTab = 'users' | 'activity' | 'catalog';
 type UserStatusFilter = 'all' | UserApprovalStatus;
-type CatalogBrandFilter = 'all' | 'samsung' | 'xiaomi' | 'motorola' | 'vivo' | 'other';
+type CatalogBrandFilter = 'all' | 'samsung' | 'narzo' | 'realme' | 'xiaomi' | 'motorola' | 'vivo' | 'other';
 
 interface DeviceFormState {
   id: string;
@@ -639,13 +639,16 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     const q = catalogSearch.trim().toLowerCase();
     return masterDevices.filter((d) => {
       const b = d.brand.toLowerCase();
+      const m = d.model.toLowerCase();
       if (catalogBrandFilter === 'samsung' && b !== 'samsung') return false;
-      if (catalogBrandFilter === 'xiaomi' && b !== 'xiaomi') return false;
+      if (catalogBrandFilter === 'narzo' && !m.includes('narzo') && !b.includes('narzo')) return false;
+      if (catalogBrandFilter === 'realme' && b !== 'realme') return false;
+      if (catalogBrandFilter === 'xiaomi' && b !== 'xiaomi' && b !== 'poco') return false;
       if (catalogBrandFilter === 'motorola' && b !== 'motorola') return false;
-      if (catalogBrandFilter === 'vivo' && b !== 'vivo') return false;
+      if (catalogBrandFilter === 'vivo' && b !== 'vivo' && b !== 'iqoo') return false;
       if (
         catalogBrandFilter === 'other' &&
-        (b === 'samsung' || b === 'xiaomi' || b === 'motorola' || b === 'vivo')
+        (b === 'samsung' || b === 'realme' || b === 'xiaomi' || b === 'poco' || b === 'motorola' || b === 'vivo' || b === 'iqoo')
       ) {
         return false;
       }
@@ -1436,7 +1439,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
               />
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {(['all', 'samsung', 'xiaomi', 'motorola', 'vivo', 'other'] as CatalogBrandFilter[]).map(
+              {(['all', 'samsung', 'narzo', 'realme', 'xiaomi', 'motorola', 'vivo', 'other'] as CatalogBrandFilter[]).map(
                 (b) => (
                   <button
                     key={b}

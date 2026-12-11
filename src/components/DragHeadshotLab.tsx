@@ -1,8 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Crosshair, RotateCcw, Target } from 'lucide-react';
-import { SensitivityValues } from '../types';
+import { DeviceSpec, GripType, SensitivityValues } from '../types';
+import { calculateBestDragHeadshot } from '../utils/calibration';
 
 interface DragHeadshotLabProps {
+  device?: DeviceSpec;
+  grip?: GripType;
   sensitivity: SensitivityValues;
   fireButtonSize: number;
 }
@@ -84,9 +87,15 @@ const WEAPONS: WeaponSpec[] = [
 ];
 
 export const DragHeadshotLab: React.FC<DragHeadshotLabProps> = ({
+  device,
+  grip = '2-finger',
   sensitivity,
   fireButtonSize,
 }) => {
+  const bestDrag = useMemo(
+    () => (device ? calculateBestDragHeadshot(device, grip) : null),
+    [device, grip]
+  );
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [weaponId, setWeaponId] = useState<WeaponId>('m1887');
   const [targetMode, setTargetMode] = useState<TargetMode>('stationary');
@@ -609,6 +618,22 @@ export const DragHeadshotLab: React.FC<DragHeadshotLabProps> = ({
                 </p>
                 <p className="mt-2 text-xs text-slate-400">
                   Target rhythm: {activeWeapon.technique}
+                </p>
+              </div>
+            )}
+
+            {bestDrag && device && (
+              <div className="mt-4 rounded-lg border border-orange-500/30 bg-orange-500/5 p-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-orange-400">
+                    Best Drag Reference ({device.brand} {device.model})
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-300">
+                    {bestDrag.dragAngle}
+                  </span>
+                </div>
+                <p className="mt-1 font-mono text-[11px] text-slate-200">
+                  Gen {bestDrag.sensitivity.general} · Red Dot {bestDrag.sensitivity.redDot} · 2x {bestDrag.sensitivity.scope2x} · Fire {bestDrag.fireButtonSize}% · DPI {bestDrag.dpiTarget}
                 </p>
               </div>
             )}

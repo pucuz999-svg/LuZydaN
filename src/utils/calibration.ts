@@ -412,6 +412,17 @@ export function buildOptimizationChecklist(device: DeviceSpec): OptimizationStep
           'Enable Ultra Game Mode and Esports Mode in Settings (or Monster Mode on iQOO) to lock high touch-sampling priority, disable background calls, and maintain stable frame pacing.',
         osScope: 'Android',
       });
+    } else if (device.brand === 'Realme') {
+      steps.push({
+        id: 'realme-gamespace',
+        category: 'Display & Touch',
+        title: 'Enable Realme / Narzo Game Space Pro Gamer Mode',
+        settingValue: `Game Space: Pro Gamer Mode · Touch Optimization: High · ${device.refreshHz} Hz`,
+        impact: 'High',
+        description:
+          'Open Realme Games / Game Space > Pro Gamer Mode, set Touch Response & Sensitivity to High, enable Mistouch Prevention, and lock Free Fire refresh rate to stabilize drag swipes.',
+        osScope: 'Android',
+      });
     }
   } else {
     steps.push(
@@ -489,3 +500,109 @@ export function formatSetupAsText(
     `Display: ${calibration.graphics.display} · High FPS: ${calibration.graphics.highFps} · Shadow: ${calibration.graphics.shadow} · Auto Scale: ${calibration.graphics.autoScale}`,
   ].join('\n');
 }
+
+export interface BestDragHeadshotRecommendation {
+  recommendedPlaystyle: PlaystyleId;
+  styleLabel: string;
+  sourceNote: string;
+  rationale: string;
+  sensitivity: SensitivityValues;
+  fireButtonSize: number;
+  dpiTarget: number;
+  dragAngle: string;
+  swipeLength: string;
+  technique: string;
+}
+
+/**
+ * Computes the single highest-consistency Drag Headshot setup for a given device
+ * by combining Scribd & open-source Free Fire OB44+ (0-200) sensitivity tables
+ * with panel touch-sampling rate, PPI, RAM headroom, and DPI scaling.
+ */
+export function calculateBestDragHeadshot(
+  device: DeviceSpec,
+  grip: GripType = '2-finger'
+): BestDragHeadshotRecommendation {
+  const highTouch = device.touchSamplingHz >= 240;
+  const ultraTouch = device.touchSamplingHz >= 360;
+  const lowRam = device.ramGb <= 4;
+
+  // Determine optimal drag headshot mode for this hardware
+  const recommendedPlaystyle: PlaystyleId =
+    lowRam || device.refreshHz <= 60
+      ? 'smg-drag'
+      : highTouch && device.ramGb >= 6
+        ? 'one-tap'
+        : 'smg-drag';
+
+  const baseCal = calculateCalibration(device, recommendedPlaystyle, grip, 'mid');
+
+  // Fine-tune chest-to-head lock separation (Scribd / open-source OB44+ curve:
+  // General slightly above Red Dot to clear neck lock without overshooting crown)
+  const ppiCompensation = device.ppi >= 430 ? -1 : device.ppi <= 300 ? 3 : 1;
+  const touchCompensation = ultraTouch ? -2 : device.touchSamplingHz <= 120 ? 3 : 0;
+
+  const general = clamp(baseCal.sensitivity.general + ppiCompensation + touchCompensation, 168, 200);
+  const redDotGap = ultraTouch ? 11 : lowRam ? 8 : 9;
+  const redDot = clamp(Math.min(baseCal.sensitivity.redDot + touchCompensation, general - redDotGap), 156, 198);
+  const scope2x = clamp(baseCal.sensitivity.scope2x + (lowRam ? 2 : 0), 135, 188);
+  const scope4x = clamp(baseCal.sensitivity.scope4x + (lowRam ? 2 : 0), 120, 175);
+  const sniperScope = clamp(baseCal.sensitivity.sniperScope, 70, 130);
+  const freeLook = clamp(baseCal.sensitivity.freeLook, 135, 198);
+
+  const fireButtonSize = clamp(
+    (device.presetFireButton ?? baseCal.fireButtonSize) + (recommendedPlaystyle === 'one-tap' ? -1 : 0),
+    42,
+    52
+  );
+
+  const dpiTarget =
+    device.os === 'iOS'
+      ? 120
+      : Math.min(620, Math.max(device.defaultDpi + 45, device.recommendedDpi + (lowRam ? 10 : 15)));
+
+  const styleLabel =
+    recommendedPlaystyle === 'one-tap'
+      ? 'One-Tap & Rotation Drag Headshot'
+      : 'High-Lift SMG & AR Drag Headshot';
+
+  const dragAngle =
+    recommendedPlaystyle === 'one-tap'
+      ? '82°–90° Straight / J-Curve Flick'
+      : '75°–85° Continuous Vertical Drag';
+
+  const swipeLength =
+    ultraTouch
+      ? '35%–42% upward screen travel (fast snap)'
+      : lowRam
+        ? '46%–54% upward screen travel (full thumb sweep)'
+        : '40%–48% upward screen travel (crisp lift)';
+
+  const technique =
+    recommendedPlaystyle === 'one-tap'
+      ? 'Place crosshair just beside the chest/shoulder, then execute a sharp upward J-flick and quick-switch.'
+      : 'Start aim at upper chest, pull steadily upward at constant speed for 180–240ms to lock onto the head.';
+
+  const rationale = `${device.brand} ${device.model} (${device.ramGb}GB RAM · ${device.refreshHz}Hz · ${device.touchSamplingHz}Hz touch · ${device.ppi} PPI) pairs best with General ${general} / Red Dot ${redDot} and a ${fireButtonSize}% fire button (${dpiTarget}${device.os === 'Android' ? ' dp' : ' cursor'}) to break chest aim-assist cleanly without crown overshoot.`;
+
+  return {
+    recommendedPlaystyle,
+    styleLabel,
+    sourceNote: 'Calibrated from Scribd & open-source OB44+ 0–200 headshot baselines',
+    rationale,
+    sensitivity: {
+      general,
+      redDot,
+      scope2x,
+      scope4x,
+      sniperScope,
+      freeLook,
+    },
+    fireButtonSize,
+    dpiTarget,
+    dragAngle,
+    swipeLength,
+    technique,
+  };
+}
+

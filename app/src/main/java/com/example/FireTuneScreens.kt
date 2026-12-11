@@ -159,6 +159,7 @@ fun SensitivityScreen(
   onResetRecommended: () -> Unit,
   onCopySetup: () -> Unit,
   onSavePreset: () -> Unit,
+  onApplyBestDragPreset: (PlaystyleId, SensitivityValues, Int) -> Unit = { _, _, _ -> },
 ) {
   var searchQuery by remember { mutableStateOf("") }
   var filterMode by remember { mutableStateOf("all") }
@@ -171,6 +172,8 @@ fun SensitivityScreen(
         when (filterMode) {
           "all" -> true
           "samsung" -> d.brand.equals("Samsung", ignoreCase = true)
+          "narzo" -> d.model.lowercase().contains("narzo") || d.brand.lowercase().contains("narzo")
+          "realme" -> d.brand.equals("Realme", ignoreCase = true)
           "xiaomi" -> d.brand.equals("Xiaomi", ignoreCase = true) || d.brand.equals("POCO", ignoreCase = true)
           "motorola" -> d.brand.equals("Motorola", ignoreCase = true)
           "vivo" -> d.brand.equals("Vivo", ignoreCase = true) || d.brand.equals("iQOO", ignoreCase = true)
@@ -185,6 +188,10 @@ fun SensitivityScreen(
       if (q.isEmpty()) return@filter true
       "${d.brand} ${d.model} ${d.chipset} ${d.ramGb}gb".lowercase().contains(q)
     }
+  }
+
+  val bestDragHeadshot = remember(selectedDevice, grip) {
+    calculateBestDragHeadshot(selectedDevice, grip)
   }
 
   Column(
@@ -251,6 +258,8 @@ fun SensitivityScreen(
         val filters = listOf(
           "all" to "All",
           "samsung" to "Samsung",
+          "narzo" to "Narzo",
+          "realme" to "Realme",
           "xiaomi" to "Xiaomi/Mi",
           "motorola" to "Motorola",
           "vivo" to "Vivo",
@@ -524,6 +533,70 @@ fun SensitivityScreen(
             ),
           )
         }
+      }
+    }
+
+    // Best Drag Headshot Suggestion Card (Scribd & Open-Source OB44+ Curve)
+    PanelCard {
+      Text("BEST DRAG HEADSHOT SUGGESTION", color = OrangeAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+      Spacer(Modifier.height(4.dp))
+      Text(
+        bestDragHeadshot.styleLabel,
+        color = TextPrimary,
+        fontSize = 16.sp,
+        fontWeight = FontWeight.Bold,
+      )
+      Text(
+        bestDragHeadshot.rationale,
+        color = TextMuted,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+      )
+      Spacer(Modifier.height(6.dp))
+      Text(
+        "${bestDragHeadshot.sourceNote} · ${bestDragHeadshot.dragAngle}",
+        color = OrangeSoft,
+        fontSize = 11.sp,
+      )
+
+      Spacer(Modifier.height(10.dp))
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MetricBox(Modifier.weight(1f), "General", "${bestDragHeadshot.sensitivity.general}", OrangeSoft)
+        MetricBox(Modifier.weight(1f), "Red Dot", "${bestDragHeadshot.sensitivity.redDot}", OrangeSoft)
+        MetricBox(Modifier.weight(1f), "2x Scope", "${bestDragHeadshot.sensitivity.scope2x}")
+        MetricBox(Modifier.weight(1f), "4x Scope", "${bestDragHeadshot.sensitivity.scope4x}")
+      }
+      Spacer(Modifier.height(8.dp))
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MetricBox(Modifier.weight(1f), "Sniper", "${bestDragHeadshot.sensitivity.sniperScope}")
+        MetricBox(Modifier.weight(1f), "Free Look", "${bestDragHeadshot.sensitivity.freeLook}")
+        MetricBox(Modifier.weight(1f), "Fire Btn", "${bestDragHeadshot.fireButtonSize}%", EmeraldAccent)
+        MetricBox(
+          Modifier.weight(1f),
+          if (selectedDevice.os == OperatingSystem.ANDROID) "Best DPI" else "Cursor",
+          "${bestDragHeadshot.dpiTarget}",
+        )
+      }
+      Spacer(Modifier.height(8.dp))
+      Text(
+        "Drag Tip: ${bestDragHeadshot.technique}",
+        color = TextMuted,
+        fontSize = 11.sp,
+        lineHeight = 16.sp,
+      )
+      Spacer(Modifier.height(10.dp))
+      Button(
+        onClick = {
+          onApplyBestDragPreset(
+            bestDragHeadshot.recommendedPlaystyle,
+            bestDragHeadshot.sensitivity,
+            bestDragHeadshot.fireButtonSize,
+          )
+        },
+        modifier = Modifier.fillMaxWidth(),
+        colors = ButtonDefaults.buttonColors(containerColor = OrangeAccent, contentColor = BgObsidian),
+      ) {
+        Text("Apply Best Drag Headshot Preset", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
       }
     }
 

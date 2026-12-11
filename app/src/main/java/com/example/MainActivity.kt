@@ -626,6 +626,19 @@ fun FireTuneApp() {
             storage.saveSavedProfiles(next)
             scope.launch { snackbarHostState.showSnackbar("Preset saved offline") }
           },
+          onApplyBestDragPreset = { recommendedPlaystyle, bestSens, bestFire ->
+            if (playstyle == recommendedPlaystyle && rangeBias == RangeBias.MID) {
+              sensitivityOverrides = bestSens
+              fireButtonOverride = bestFire
+            } else {
+              pendingLoadedOverride = bestSens to bestFire
+              playstyle = recommendedPlaystyle
+              rangeBias = RangeBias.MID
+            }
+            scope.launch {
+              snackbarHostState.showSnackbar("Best Drag Headshot preset applied for ${selectedDevice.model}")
+            }
+          },
         )
 
         FireTuneTab.PERFORMANCE -> PerformanceScreen(
