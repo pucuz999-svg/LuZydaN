@@ -6,11 +6,17 @@ import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
+  const basePath = process.env.VITE_BASE_PATH || '/';
+  const isAndroidBundle = process.env.VITE_ANDROID_BUNDLE === 'true';
+  const manifestBase = basePath === './' ? './' : basePath.endsWith('/') ? basePath : `${basePath}/`;
+
   return {
+    base: basePath,
     plugins: [
       react(),
       tailwindcss(),
       VitePWA({
+        disable: isAndroidBundle,
         registerType: 'autoUpdate',
         includeAssets: [
           'icon.svg',
@@ -20,7 +26,7 @@ export default defineConfig(() => {
           'pwa-maskable-512x512.png',
         ],
         manifest: {
-          id: '/',
+          id: manifestBase,
           name: 'FF TUNE — Free Fire Studio',
           short_name: 'FF TUNE',
           description:
@@ -28,23 +34,23 @@ export default defineConfig(() => {
           theme_color: '#0B0E14',
           background_color: '#0B0E14',
           display: 'standalone',
-          start_url: '/',
-          scope: '/',
+          start_url: manifestBase,
+          scope: manifestBase,
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: `${manifestBase}pwa-192x192.png`,
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: `${manifestBase}pwa-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: `${manifestBase}pwa-maskable-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',

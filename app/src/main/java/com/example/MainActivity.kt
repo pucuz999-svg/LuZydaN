@@ -1,46 +1,82 @@
 package com.example
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.DownloadManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.browser.customtabs.CustomTabColorSchemeParams
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.RocketLaunch
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.TrackChanges
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,986 +86,798 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.webkit.WebViewAssetLoader
 import com.example.ui.theme.BgObsidian
 import com.example.ui.theme.BorderSlate
+import com.example.ui.theme.EmeraldAccent
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.OrangeAccent
+import com.example.ui.theme.OrangeSoft
 import com.example.ui.theme.SurfacePanel
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val PUBLIC_WEB_APP_URL = "https://pucuz999-svg.github.io/LuZydaN/"
+private const val PUBLIC_ADMIN_URL = "https://pucuz999-svg.github.io/LuZydaN/admin"
+private const val BUNDLED_WEB_URL = "https://appassets.androidplatform.net/assets/www/index.html"
+
+private enum class WrapperScreenMode {
+  SPLASH_LOADING,
+  CUSTOM_TAB_HUB,
+  EMBEDDED_WEBVIEW,
+  OFFLINE_ERROR,
+}
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    enableEdgeToEdge()
+    enableEdgeToEdge(
+      statusBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#0B0E14")),
+      navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#0B0E14")),
+    )
     setContent {
       MyApplicationTheme {
-        FireTuneApp()
+        LuZydaNWrapperApp()
       }
     }
   }
 }
 
-private enum class FireTuneTab(val label: String) {
-  SENSITIVITY("Sensitivity"),
-  PERFORMANCE("FPS Boost"),
-  DRAG_LAB("Drag Lab"),
-  SAVED("Saved"),
-  ADMIN("Admin"),
+private fun checkInternetConnected(context: Context): Boolean {
+  val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+  val network = cm.activeNetwork ?: return false
+  val caps = cm.getNetworkCapabilities(network) ?: return false
+  return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
 }
 
-@Composable
-fun FireTuneApp() {
-  val context = LocalContext.current
-  val storage = remember(context) { FireTuneStorage(context.applicationContext) }
-  val scope = rememberCoroutineScope()
-  val snackbarHostState = remember { SnackbarHostState() }
+private suspend fun isPublicUrlReachable(targetUrl: String): Boolean = withContext(Dispatchers.IO) {
+  var conn: HttpURLConnection? = null
+  try {
+    conn = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
+      requestMethod = "HEAD"
+      connectTimeout = 3500
+      readTimeout = 3500
+      instanceFollowRedirects = true
+    }
+    val code = conn.responseCode
+    code in 200..399
+  } catch (_: Exception) {
+    false
+  } finally {
+    conn?.disconnect()
+  }
+}
 
-  var customDevices by remember { mutableStateOf(storage.loadCustomDevices()) }
-  var savedProfiles by remember { mutableStateOf(storage.loadSavedProfiles()) }
-  var checklistMap by remember { mutableStateOf(storage.loadChecklistMap()) }
-  var notificationBlock by remember { mutableStateOf(storage.loadNotificationBlock()) }
+private fun launchChromeCustomTab(context: Context, url: String) {
+  val darkColors = CustomTabColorSchemeParams.Builder()
+    .setToolbarColor(AndroidColor.parseColor("#0B0E14"))
+    .setNavigationBarColor(AndroidColor.parseColor("#0B0E14"))
+    .setSecondaryToolbarColor(AndroidColor.parseColor("#111622"))
+    .build()
 
-  var adminConfig by remember { mutableStateOf(storage.loadAdminConfig()) }
-  var authUsers by remember { mutableStateOf(storage.loadAuthUsers()) }
-  var accessRequests by remember { mutableStateOf(storage.loadAccessRequests()) }
-  var sessionUserId by remember { mutableStateOf(storage.loadSessionUserId()) }
+  val customTabsIntent = CustomTabsIntent.Builder()
+    .setDefaultColorSchemeParams(darkColors)
+    .setColorScheme(CustomTabsIntent.COLOR_SCHEME_DARK)
+    .setUrlBarHidingEnabled(true)
+    .setShowTitle(false)
+    .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
+    .build()
 
-  var serverSyncEnabled by remember { mutableStateOf(storage.loadServerSyncEnabled()) }
-  var serverUrl by remember { mutableStateOf(storage.loadServerUrl()) }
-  var serverConnected by remember { mutableStateOf(false) }
-  var serverStatusError by remember { mutableStateOf<String?>(null) }
-  var remoteAdminConfigured by remember { mutableStateOf(false) }
-  var remoteSessionToken by remember { mutableStateOf<String?>(null) }
-  var remoteSessionUser by remember { mutableStateOf<LocalAuthUser?>(null) }
+  try {
+    customTabsIntent.launchUrl(context, Uri.parse(url))
+  } catch (_: Exception) {
+    val fallback = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    context.startActivity(fallback)
+  }
+}
 
-  suspend fun checkRemoteStatus(url: String = serverUrl): Boolean {
-    return when (val res = FireTuneApi.fetchAuthStatus(url)) {
-      is ApiResult.Success -> {
-        remoteAdminConfigured = res.data.adminConfigured
-        serverConnected = true
-        serverStatusError = null
-        true
+private fun saveTextExportToDownloads(
+  context: Context,
+  filename: String,
+  content: String,
+  mimeType: String,
+): Boolean {
+  val safeName = filename.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "fftune-export.json" }
+  return try {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      val values = ContentValues().apply {
+        put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+        put(MediaStore.Downloads.MIME_TYPE, mimeType)
+        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
       }
-      is ApiResult.Error -> {
-        serverConnected = false
-        serverStatusError = res.message
-        false
+      val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        ?: return false
+      context.contentResolver.openOutputStream(uri)?.use { out ->
+        out.write(content.toByteArray(Charsets.UTF_8))
+      } ?: return false
+      true
+    } else {
+      @Suppress("DEPRECATION")
+      val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+      if (!dir.exists()) dir.mkdirs()
+      val file = File(dir, safeName)
+      FileOutputStream(file).use { out ->
+        out.write(content.toByteArray(Charsets.UTF_8))
       }
+      true
+    }
+  } catch (_: Exception) {
+    false
+  }
+}
+
+private class LuZydaNJsBridge(
+  private val context: Context,
+  private val onOpenCustomTab: (String) -> Unit,
+) {
+  @JavascriptInterface
+  fun isNativeWrapper(): Boolean = true
+
+  @JavascriptInterface
+  fun openGoogleLoginInCustomTab(url: String?) {
+    val target = url?.takeIf { it.startsWith("https://") } ?: PUBLIC_WEB_APP_URL
+    onOpenCustomTab(target)
+  }
+
+  @JavascriptInterface
+  fun openExternalUrl(url: String?) {
+    if (!url.isNullOrBlank()) {
+      onOpenCustomTab(url)
     }
   }
 
-  LaunchedEffect(serverSyncEnabled, serverUrl) {
-    if (serverSyncEnabled) {
-      checkRemoteStatus(serverUrl)
-    } else {
-      serverConnected = false
-      serverStatusError = null
-    }
-  }
-
-  val activeAuthUser = remember(
-    serverSyncEnabled,
-    remoteSessionUser,
-    remoteSessionToken,
-    adminConfig,
-    authUsers,
-    sessionUserId,
-  ) {
-    if (serverSyncEnabled) {
-      if (remoteSessionToken != null) remoteSessionUser else null
-    } else {
-      val sid = sessionUserId ?: return@remember null
-      if (sid == "root-admin" && adminConfig != null) {
-        LocalAuthUser(
-          id = "root-admin",
-          email = "",
-          customId = adminConfig!!.adminId,
-          displayName = "Root Admin (${adminConfig!!.adminId})",
-          role = AuthRole.ADMIN,
-          passwordHash = "",
-          passwordSalt = "",
-          assignedDeviceId = "samsung-s24-ultra",
-          suspended = false,
-          createdAt = "",
-        )
-      } else {
-        authUsers.find { it.id == sid && !it.suspended }
-      }
-    }
-  }
-
-  val detectedDevice = remember(context) { detectCurrentAndroidDevice(context) }
-  val allDevices = remember(customDevices, detectedDevice) {
-    customDevices + listOf(detectedDevice) + DEVICE_CATALOG
-  }
-
-  var activeTab by remember { mutableStateOf(FireTuneTab.SENSITIVITY) }
-  var selectedDeviceId by remember { mutableStateOf(detectedDevice.id) }
-  var playstyle by remember { mutableStateOf(PlaystyleId.ONE_TAP) }
-  var grip by remember { mutableStateOf(GripType.TWO_FINGER) }
-  var rangeBias by remember { mutableStateOf(RangeBias.MID) }
-
-  if (activeAuthUser == null) {
-    val effectiveAdminConfigured = if (serverSyncEnabled) {
-      remoteAdminConfigured
-    } else {
-      adminConfig != null || authUsers.any { it.role == AuthRole.ADMIN && !it.suspended }
-    }
-
-    AuthGateScreen(
-      devices = allDevices,
-      adminConfigured = effectiveAdminConfigured,
-      serverSyncEnabled = serverSyncEnabled,
-      serverUrl = serverUrl,
-      serverConnected = serverConnected,
-      serverStatusError = serverStatusError,
-      onSaveServerSettings = { enabled, nextUrl ->
-        storage.saveServerSyncEnabled(enabled)
-        serverSyncEnabled = enabled
-        if (!enabled) {
-          remoteSessionToken = null
-          remoteSessionUser = null
-          serverConnected = false
-          serverStatusError = null
-          return@AuthGateScreen null
-        }
-        val cleanUrl = FireTuneApi.normalizeBaseUrl(nextUrl)
-          ?: return@AuthGateScreen "Enter a valid https:// server URL."
-        storage.saveServerUrl(cleanUrl)
-        serverUrl = cleanUrl
-        val ok = checkRemoteStatus(cleanUrl)
-        if (ok) null else serverStatusError ?: "Could not connect to server."
-      },
-      onUserLogin = { identifier, password ->
-        val clean = identifier.trim().lowercase()
-        if (clean.isEmpty() || password.isEmpty()) {
-          return@AuthGateScreen "Enter your Email ID (or User ID) and password."
-        }
-        if (serverSyncEnabled) {
-          when (val res = FireTuneApi.login(serverUrl, AuthRole.USER, clean, password)) {
-            is ApiResult.Success -> {
-              remoteSessionToken = res.data.token
-              remoteSessionUser = res.data.user
-              if (allDevices.any { it.id == res.data.user.assignedDeviceId }) {
-                selectedDeviceId = res.data.user.assignedDeviceId
-              }
-              activeTab = FireTuneTab.SENSITIVITY
-              null
-            }
-            is ApiResult.Error -> res.message
-          }
-        } else {
-          val matchedUser = authUsers.find {
-            it.role == AuthRole.USER &&
-              (it.email.equals(clean, ignoreCase = true) || it.customId.equals(clean, ignoreCase = true))
-          }
-          if (matchedUser == null) {
-            val pending = accessRequests.find {
-              it.email.equals(clean, ignoreCase = true) || it.customId.equals(clean, ignoreCase = true)
-            }
-            return@AuthGateScreen when (pending?.status) {
-              RequestStatus.PENDING -> "Your login request is pending Admin approval."
-              RequestStatus.REJECTED -> "Your login request was declined by an Admin."
-              else -> "Invalid Email ID / User ID or password."
-            }
-          }
-          if (matchedUser.suspended) {
-            return@AuthGateScreen "This account is suspended. Contact Admin."
-          }
-          if (!LocalAuthCrypto.verifyPassword(password, matchedUser.passwordSalt, matchedUser.passwordHash)) {
-            return@AuthGateScreen "Invalid Email ID / User ID or password."
-          }
-          sessionUserId = matchedUser.id
-          storage.saveSessionUserId(matchedUser.id)
-          if (allDevices.any { it.id == matchedUser.assignedDeviceId }) {
-            selectedDeviceId = matchedUser.assignedDeviceId
-          }
-          activeTab = FireTuneTab.SENSITIVITY
-          null
-        }
-      },
-      onRequestLogin = { email, customIdInput, displayNameInput, password, deviceId, note ->
-        val cleanEmail = email.trim().lowercase()
-        if (!LocalAuthCrypto.isValidEmail(cleanEmail)) {
-          return@AuthGateScreen "Please enter a valid Email ID (e.g. player@gmail.com)." to null
-        }
-        if (password.length < 4) {
-          return@AuthGateScreen "Password must be at least 4 characters." to null
-        }
-        if (serverSyncEnabled) {
-          when (
-            val res = FireTuneApi.requestAccess(
-              baseUrl = serverUrl,
-              email = cleanEmail,
-              customId = customIdInput.trim(),
-              displayName = displayNameInput.trim().ifEmpty {
-                customIdInput.trim().ifEmpty { cleanEmail.substringBefore("@") }
-              },
-              password = password,
-              requestedDeviceId = deviceId,
-              note = note,
-            )
-          ) {
-            is ApiResult.Success -> {
-              serverConnected = true
-              serverStatusError = null
-              null to "Request sent to Admin for ${res.data.email} (@${res.data.customId}). Once granted access, sign in here."
-            }
-            is ApiResult.Error -> {
-              res.message to null
-            }
-          }
-        } else {
-          val resolvedId =
-            customIdInput.trim().lowercase().ifEmpty { LocalAuthCrypto.deriveCustomIdFromEmail(cleanEmail) }
-          val emailTaken =
-            authUsers.any { it.email.equals(cleanEmail, ignoreCase = true) } ||
-              accessRequests.any { it.status == RequestStatus.PENDING && it.email.equals(cleanEmail, ignoreCase = true) }
-          if (emailTaken) {
-            return@AuthGateScreen "A user or pending request with this Email ID already exists." to null
-          }
-          val idTaken =
-            authUsers.any { it.customId.equals(resolvedId, ignoreCase = true) } ||
-              accessRequests.any { it.status == RequestStatus.PENDING && it.customId.equals(resolvedId, ignoreCase = true) }
-          val finalCustomId = if (idTaken) "${resolvedId}_${(100..999).random()}" else resolvedId
-          val salt = LocalAuthCrypto.generateSalt()
-          val hash = LocalAuthCrypto.hashPassword(password, salt)
-          val nowStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-          val req = LocalAccessRequest(
-            id = "req-${System.currentTimeMillis()}",
-            email = cleanEmail,
-            customId = finalCustomId,
-            displayName = displayNameInput.trim().ifEmpty { finalCustomId },
-            passwordHash = hash,
-            passwordSalt = salt,
-            requestedDeviceId = deviceId,
-            note = note,
-            status = RequestStatus.PENDING,
-            createdAt = nowStr,
-          )
-          val nextReqs = listOf(req) + accessRequests
-          accessRequests = nextReqs
-          storage.saveAccessRequests(nextReqs)
-          null to "Request saved locally for $cleanEmail (@$finalCustomId). Enable Server Sync to send requests to a remote Admin."
-        }
-      },
-      onAdminClaim = { adminId, password ->
-        val cleanId = adminId.trim().lowercase()
-        if (cleanId.length < 3) {
-          return@AuthGateScreen "Admin ID must be at least 3 characters."
-        }
-        if (password.length < 6) {
-          return@AuthGateScreen "Admin password must be at least 6 characters."
-        }
-        if (serverSyncEnabled) {
-          when (val res = FireTuneApi.claimAdmin(serverUrl, cleanId, password)) {
-            is ApiResult.Success -> {
-              remoteAdminConfigured = true
-              remoteSessionToken = res.data.token
-              remoteSessionUser = res.data.user
-              activeTab = FireTuneTab.ADMIN
-              null
-            }
-            is ApiResult.Error -> res.message
-          }
-        } else {
-          val salt = LocalAuthCrypto.generateSalt()
-          val hash = LocalAuthCrypto.hashPassword(password, salt)
-          val cfg = LocalAdminConfig(cleanId, hash, salt)
-          adminConfig = cfg
-          storage.saveAdminConfig(cfg)
-          sessionUserId = "root-admin"
-          storage.saveSessionUserId("root-admin")
-          activeTab = FireTuneTab.ADMIN
-          null
-        }
-      },
-      onAdminLogin = { adminId, password ->
-        val cleanId = adminId.trim().lowercase()
-        if (cleanId.isEmpty() || password.isEmpty()) {
-          return@AuthGateScreen "Enter Admin ID and password."
-        }
-        if (serverSyncEnabled) {
-          when (val res = FireTuneApi.login(serverUrl, AuthRole.ADMIN, cleanId, password)) {
-            is ApiResult.Success -> {
-              remoteSessionToken = res.data.token
-              remoteSessionUser = res.data.user
-              activeTab = FireTuneTab.ADMIN
-              null
-            }
-            is ApiResult.Error -> res.message
-          }
-        } else {
-          val rootCfg = adminConfig
-          if (rootCfg != null && rootCfg.adminId.equals(cleanId, ignoreCase = true) &&
-            LocalAuthCrypto.verifyPassword(password, rootCfg.passwordSalt, rootCfg.passwordHash)
-          ) {
-            sessionUserId = "root-admin"
-            storage.saveSessionUserId("root-admin")
-            activeTab = FireTuneTab.ADMIN
-            return@AuthGateScreen null
-          }
-          val adminUser = authUsers.find {
-            it.role == AuthRole.ADMIN &&
-              !it.suspended &&
-              (it.customId.equals(cleanId, ignoreCase = true) || it.email.equals(cleanId, ignoreCase = true))
-          }
-          if (adminUser != null &&
-            LocalAuthCrypto.verifyPassword(password, adminUser.passwordSalt, adminUser.passwordHash)
-          ) {
-            sessionUserId = adminUser.id
-            storage.saveSessionUserId(adminUser.id)
-            activeTab = FireTuneTab.ADMIN
-            return@AuthGateScreen null
-          }
-          "Invalid Admin ID or password."
-        }
-      },
+  @JavascriptInterface
+  fun saveTextFile(filename: String, content: String, mimeType: String?) {
+    val ok = saveTextExportToDownloads(
+      context,
+      filename,
+      content,
+      mimeType ?: "application/json",
     )
-    return
-  }
-
-  val selectedDevice = remember(allDevices, selectedDeviceId) {
-    allDevices.find { it.id == selectedDeviceId } ?: allDevices.first()
-  }
-
-  val calibration = remember(selectedDevice, playstyle, grip, rangeBias) {
-    calculateCalibration(selectedDevice, playstyle, grip, rangeBias)
-  }
-
-  var sensitivityOverrides by remember { mutableStateOf(calibration.sensitivity) }
-  var fireButtonOverride by remember { mutableIntStateOf(calibration.fireButtonSize) }
-  var pendingLoadedOverride by remember { mutableStateOf<Pair<SensitivityValues, Int>?>(null) }
-
-  LaunchedEffect(calibration) {
-    val pending = pendingLoadedOverride
-    if (pending != null) {
-      pendingLoadedOverride = null
-      sensitivityOverrides = pending.first
-      fireButtonOverride = pending.second
-    } else {
-      sensitivityOverrides = calibration.sensitivity
-      fireButtonOverride = calibration.fireButtonSize
+    android.os.Handler(android.os.Looper.getMainLooper()).post {
+      Toast.makeText(
+        context,
+        if (ok) "Saved $filename to Downloads" else "Could not save file to Downloads",
+        Toast.LENGTH_SHORT,
+      ).show()
     }
   }
 
-  var showCustomModal by remember { mutableStateOf(false) }
-  var showLaunchModal by remember { mutableStateOf(false) }
-  var appliedStepsCount by remember { mutableIntStateOf(0) }
-
-  fun copyToClipboard(text: String, message: String) {
+  @JavascriptInterface
+  fun copyText(text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-    cm?.setPrimaryClip(ClipData.newPlainText("FF TUNE Setup", text))
-    scope.launch { snackbarHostState.showSnackbar(message) }
+    cm?.setPrimaryClip(ClipData.newPlainText("FF TUNE", text))
+  }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun LuZydaNWrapperApp() {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+
+  var isOnline by remember { mutableStateOf(checkInternetConnected(context)) }
+  var screenMode by remember { mutableStateOf(WrapperScreenMode.SPLASH_LOADING) }
+  var webTargetUrl by remember { mutableStateOf(BUNDLED_WEB_URL) }
+  var publicSiteLive by remember { mutableStateOf(false) }
+  var hasLaunchedInitialCustomTab by remember { mutableStateOf(false) }
+  var webLoadingProgress by remember { mutableIntStateOf(0) }
+  var webErrorMessage by remember { mutableStateOf<String?>(null) }
+  var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+  // File chooser & camera capture state for WebChromeClient.onShowFileChooser
+  var pendingFilePathCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+  var pendingCameraImageUri by remember { mutableStateOf<Uri?>(null) }
+
+  val filePickerLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.StartActivityForResult(),
+  ) { result ->
+    val callback = pendingFilePathCallback
+    pendingFilePathCallback = null
+    if (callback == null) return@rememberLauncherForActivityResult
+
+    if (result.resultCode == Activity.RESULT_OK) {
+      val data = result.data
+      val uris: Array<Uri>? = when {
+        data?.clipData != null -> {
+          val clip = data.clipData!!
+          Array(clip.itemCount) { idx -> clip.getItemAt(idx).uri }
+        }
+        data?.data != null -> arrayOf(data.data!!)
+        pendingCameraImageUri != null -> arrayOf(pendingCameraImageUri!!)
+        else -> null
+      }
+      callback.onReceiveValue(uris)
+    } else {
+      callback.onReceiveValue(null)
+    }
+    pendingCameraImageUri = null
   }
 
-  fun launchAndroidPackage(packageName: String, label: String) {
-    val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
-    if (launchIntent != null) {
-      launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-      context.startActivity(launchIntent)
+  fun openFileChooserWithOptionalCamera() {
+    val captureIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+    var cameraUri: Uri? = null
+    val hasCameraPermission = ContextCompat.checkSelfPermission(
+      context,
+      Manifest.permission.CAMERA,
+    ) == PackageManager.PERMISSION_GRANTED
+
+    if (hasCameraPermission && captureIntent.resolveActivity(context.packageManager) != null) {
+      val photoFile = File(context.cacheDir, "fftune_capture_${System.currentTimeMillis()}.jpg")
+      cameraUri = FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        photoFile,
+      )
+      captureIntent.putExtra(MediaStore.EXTRA_OUTPUT, cameraUri)
+      captureIntent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    }
+    pendingCameraImageUri = cameraUri
+
+    val contentIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
+      addCategory(Intent.CATEGORY_OPENABLE)
+      type = "*/*"
+      putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
+    }
+
+    val chooser = Intent.createChooser(contentIntent, "Select File or Camera").apply {
+      if (cameraUri != null) {
+        putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(captureIntent))
+      }
+    }
+    filePickerLauncher.launch(chooser)
+  }
+
+  val cameraPermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission(),
+  ) { _ ->
+    openFileChooserWithOptionalCamera()
+  }
+
+  val notificationPermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission(),
+  ) { _ -> }
+
+  // Request runtime notification permission on Android 13+ when appropriate
+  LaunchedEffect(Unit) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      val granted = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.POST_NOTIFICATIONS,
+      ) == PackageManager.PERMISSION_GRANTED
+      if (!granted) {
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+      }
+    }
+  }
+
+  // Real-time ConnectivityManager listener
+  DisposableEffect(context) {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    val callback = object : ConnectivityManager.NetworkCallback() {
+      override fun onAvailable(network: Network) {
+        isOnline = checkInternetConnected(context)
+      }
+
+      override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+        isOnline = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+          caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+      }
+
+      override fun onLost(network: Network) {
+        isOnline = checkInternetConnected(context)
+      }
+    }
+    val req = NetworkRequest.Builder()
+      .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+      .build()
+    try {
+      cm?.registerNetworkCallback(req, callback)
+    } catch (_: Exception) {
+    }
+    onDispose {
+      try {
+        cm?.unregisterNetworkCallback(callback)
+      } catch (_: Exception) {
+      }
+    }
+  }
+
+  suspend fun runStartupProbe(autoLaunchCustomTab: Boolean) {
+    screenMode = WrapperScreenMode.SPLASH_LOADING
+    webErrorMessage = null
+    val connected = checkInternetConnected(context)
+    isOnline = connected
+
+    delay(550)
+
+    if (!connected) {
+      publicSiteLive = false
+      screenMode = WrapperScreenMode.OFFLINE_ERROR
       return
     }
-    val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName"))
-    if (marketIntent.resolveActivity(context.packageManager) != null) {
-      context.startActivity(marketIntent)
-    } else {
-      scope.launch {
-        snackbarHostState.showSnackbar("$label is not installed on this device. Your setup is copied to clipboard.")
+
+    val live = isPublicUrlReachable(PUBLIC_WEB_APP_URL)
+    publicSiteLive = live
+    if (live) {
+      webTargetUrl = PUBLIC_WEB_APP_URL
+      screenMode = WrapperScreenMode.CUSTOM_TAB_HUB
+      if (autoLaunchCustomTab && !hasLaunchedInitialCustomTab) {
+        hasLaunchedInitialCustomTab = true
+        launchChromeCustomTab(context, PUBLIC_WEB_APP_URL)
       }
+    } else {
+      webTargetUrl = BUNDLED_WEB_URL
+      screenMode = WrapperScreenMode.EMBEDDED_WEBVIEW
     }
   }
 
-  val visibleTabs = remember(activeAuthUser) {
-    if (activeAuthUser.role == AuthRole.ADMIN) {
-      FireTuneTab.entries
+  LaunchedEffect(Unit) {
+    runStartupProbe(autoLaunchCustomTab = true)
+  }
+
+  BackHandler(enabled = screenMode == WrapperScreenMode.EMBEDDED_WEBVIEW) {
+    val wv = webViewRef
+    if (wv != null && wv.canGoBack()) {
+      wv.goBack()
+    } else if (publicSiteLive) {
+      screenMode = WrapperScreenMode.CUSTOM_TAB_HUB
     } else {
-      listOf(FireTuneTab.SENSITIVITY, FireTuneTab.PERFORMANCE, FireTuneTab.DRAG_LAB, FireTuneTab.SAVED)
+      (context as? Activity)?.finish()
     }
   }
 
-  Scaffold(
-    modifier = Modifier.fillMaxSize(),
-    containerColor = BgObsidian,
-    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-    topBar = {
-      Surface(color = SurfacePanel) {
-        androidx.compose.foundation.layout.Column(modifier = Modifier.statusBarsPadding()) {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            androidx.compose.foundation.layout.Column(modifier = Modifier.weight(1f)) {
-              BrandLogoMark(large = false)
-              Text(
-                text = if (activeAuthUser.role == AuthRole.ADMIN) "Admin · ${activeAuthUser.customId}" else activeAuthUser.email.ifBlank { activeAuthUser.customId },
-                color = TextMuted,
-                fontSize = 10.sp,
-              )
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              TextButton(
-                onClick = {
-                  remoteSessionToken = null
-                  remoteSessionUser = null
-                  sessionUserId = null
-                  storage.saveSessionUserId(null)
-                },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-              ) {
-                Text("Sign Out", color = TextMuted, fontSize = 11.sp)
-              }
-
-              Button(
-                onClick = {
-                  val steps = buildOptimizationChecklist(selectedDevice).map { it.id }.toSet()
-                  val nextMap = checklistMap.toMutableMap()
-                  nextMap[selectedDevice.id] = steps
-                  checklistMap = nextMap
-                  storage.saveChecklistMap(nextMap)
-                  appliedStepsCount = steps.size
-
-                  val summary = formatSetupAsText(
-                    selectedDevice,
-                    sensitivityOverrides,
-                    fireButtonOverride,
-                    calibration,
-                    playstyle,
-                    grip,
-                  )
-                  val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                  cm?.setPrimaryClip(ClipData.newPlainText("FF TUNE Setup", summary))
-                  showLaunchModal = true
-                },
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = OrangeAccent, contentColor = BgObsidian),
-              ) {
-                Icon(Icons.Rounded.RocketLaunch, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(5.dp))
-                Text("Apply", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-              }
-            }
-          }
-          HorizontalDivider(color = BorderSlate)
-        }
-      }
-    },
-    bottomBar = {
-      NavigationBar(containerColor = SurfacePanel, tonalElevation = 0.dp) {
-        visibleTabs.forEach { tab ->
-          val selected = activeTab == tab
-          val icon = when (tab) {
-            FireTuneTab.SENSITIVITY -> Icons.Rounded.Tune
-            FireTuneTab.PERFORMANCE -> Icons.Rounded.Speed
-            FireTuneTab.DRAG_LAB -> Icons.Rounded.TrackChanges
-            FireTuneTab.SAVED -> Icons.Rounded.Bookmark
-            FireTuneTab.ADMIN -> Icons.Rounded.AdminPanelSettings
-          }
-          NavigationBarItem(
-            selected = selected,
-            onClick = { activeTab = tab },
-            icon = { Icon(icon, contentDescription = tab.label) },
-            label = { Text(tab.label, fontSize = 10.sp) },
-            colors = NavigationBarItemDefaults.colors(
-              selectedIconColor = OrangeAccent,
-              selectedTextColor = OrangeAccent,
-              indicatorColor = OrangeAccent.copy(alpha = 0.14f),
-              unselectedIconColor = TextMuted,
-              unselectedTextColor = TextMuted,
-            ),
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(BgObsidian)
+      .statusBarsPadding()
+      .navigationBarsPadding()
+      .imePadding(),
+  ) {
+    when (screenMode) {
+      WrapperScreenMode.SPLASH_LOADING -> {
+        Column(
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(28.dp),
+          verticalArrangement = Arrangement.Center,
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          BrandLogoMark(large = true)
+          Spacer(Modifier.height(10.dp))
+          Text(
+            text = "Free Fire Sensitivity, FPS & Drag Studio",
+            color = TextMuted,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center,
+          )
+          Spacer(Modifier.height(28.dp))
+          CircularProgressIndicator(
+            color = OrangeAccent,
+            trackColor = SurfacePanel,
+            modifier = Modifier.size(34.dp),
+          )
+          Spacer(Modifier.height(14.dp))
+          Text(
+            text = "Connecting to FF TUNE Studio...",
+            color = TextMuted,
+            fontSize = 12.sp,
           )
         }
       }
-    },
-  ) { innerPadding ->
-    Box(
-      modifier = Modifier
-        .fillMaxSize()
-        .padding(innerPadding),
-    ) {
-      when (activeTab) {
-        FireTuneTab.SENSITIVITY -> SensitivityScreen(
-          devices = allDevices,
-          selectedDevice = selectedDevice,
-          onSelectDevice = { selectedDeviceId = it.id },
-          onDetectCurrentPhone = {
-            selectedDeviceId = detectedDevice.id
-            scope.launch {
-              snackbarHostState.showSnackbar(
-                "Detected ${detectedDevice.brand} ${detectedDevice.model} (${detectedDevice.ramGb} GB · ${detectedDevice.refreshHz} Hz)"
+
+      WrapperScreenMode.OFFLINE_ERROR -> {
+        Column(
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(28.dp),
+          verticalArrangement = Arrangement.Center,
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          Surface(
+            color = SurfacePanel,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, BorderSlate),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(
+              modifier = Modifier.padding(24.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.WifiOff,
+                contentDescription = null,
+                tint = OrangeAccent,
+                modifier = Modifier.size(44.dp),
               )
-            }
-          },
-          onOpenCustomDevice = { showCustomModal = true },
-          playstyle = playstyle,
-          onChangePlaystyle = { playstyle = it },
-          grip = grip,
-          onChangeGrip = { grip = it },
-          rangeBias = rangeBias,
-          onChangeRangeBias = { rangeBias = it },
-          calibration = calibration,
-          sensitivity = sensitivityOverrides,
-          fireButtonSize = fireButtonOverride,
-          onUpdateSensitivity = { sensitivityOverrides = it },
-          onUpdateFireButton = { fireButtonOverride = it },
-          onResetRecommended = {
-            sensitivityOverrides = calibration.sensitivity
-            fireButtonOverride = calibration.fireButtonSize
-          },
-          onCopySetup = {
-            val text = formatSetupAsText(
-              selectedDevice,
-              sensitivityOverrides,
-              fireButtonOverride,
-              calibration,
-              playstyle,
-              grip,
-            )
-            copyToClipboard(text, "Sensitivity & DPI setup copied to clipboard")
-          },
-          onSavePreset = {
-            val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-            val profile = SavedProfile(
-              id = "prof-${System.currentTimeMillis()}",
-              name = "${selectedDevice.model} · ${playstyle.title}",
-              createdAt = dateStr,
-              deviceId = selectedDevice.id,
-              deviceLabel = "${selectedDevice.brand} ${selectedDevice.model}",
-              os = selectedDevice.os,
-              ramGb = selectedDevice.ramGb,
-              refreshHz = selectedDevice.refreshHz,
-              playstyle = playstyle,
-              grip = grip,
-              rangeBias = rangeBias,
-              sensitivity = sensitivityOverrides,
-              fireButtonSize = fireButtonOverride,
-              dpiValue = calibration.dpiValue,
-              dpiLabel = calibration.dpiLabel,
-              graphicsDisplay = calibration.graphics.display,
-              highFps = calibration.graphics.highFps,
-            )
-            val next = listOf(profile) + savedProfiles
-            savedProfiles = next
-            storage.saveSavedProfiles(next)
-            scope.launch { snackbarHostState.showSnackbar("Preset saved offline") }
-          },
-          onApplyBestDragPreset = { recommendedPlaystyle, bestSens, bestFire ->
-            if (playstyle == recommendedPlaystyle && rangeBias == RangeBias.MID) {
-              sensitivityOverrides = bestSens
-              fireButtonOverride = bestFire
-            } else {
-              pendingLoadedOverride = bestSens to bestFire
-              playstyle = recommendedPlaystyle
-              rangeBias = RangeBias.MID
-            }
-            scope.launch {
-              snackbarHostState.showSnackbar("Best Drag Headshot preset applied for ${selectedDevice.model}")
-            }
-          },
-        )
-
-        FireTuneTab.PERFORMANCE -> PerformanceScreen(
-          device = selectedDevice,
-          calibration = calibration,
-          completedStepIds = checklistMap[selectedDevice.id] ?: emptySet(),
-          onToggleStep = { stepId ->
-            val current = checklistMap[selectedDevice.id] ?: emptySet()
-            val updated = if (current.contains(stepId)) current - stepId else current + stepId
-            val nextMap = checklistMap.toMutableMap()
-            nextMap[selectedDevice.id] = updated
-            checklistMap = nextMap
-            storage.saveChecklistMap(nextMap)
-          },
-          onResetSteps = {
-            val nextMap = checklistMap.toMutableMap()
-            nextMap[selectedDevice.id] = emptySet()
-            checklistMap = nextMap
-            storage.saveChecklistMap(nextMap)
-          },
-          notificationBlock = notificationBlock,
-          onUpdateNotificationBlock = {
-            notificationBlock = it
-            storage.saveNotificationBlock(it)
-          },
-          onCopyDndGuide = {
-            val guide = buildString {
-              appendLine("FF TUNE Notification Block (${selectedDevice.brand} ${selectedDevice.model})")
-              appendLine("Heads-Up Banners: ${if (notificationBlock.blockHeadsUp) "BLOCKED" else "ALLOW"}")
-              appendLine("Incoming Calls: ${if (notificationBlock.blockCalls) "BLOCKED" else "ALLOW"}")
-              appendLine("Floating Bubbles: ${if (notificationBlock.blockFloatingBubbles) "BLOCKED" else "ALLOW"}")
-              appendLine("Apply: Settings > Notifications > Do Not Disturb + Game Space / Samsung Game Booster")
-            }
-            copyToClipboard(guide, "Notification block guide copied")
-          },
-        )
-
-        FireTuneTab.DRAG_LAB -> DragLabScreen(
-          sensitivity = sensitivityOverrides,
-          fireButtonSize = fireButtonOverride,
-        )
-
-        FireTuneTab.SAVED -> SavedPresetsScreen(
-          profiles = savedProfiles,
-          onLoadProfile = { profile ->
-            val sameContext =
-              profile.deviceId == selectedDeviceId &&
-                profile.playstyle == playstyle &&
-                profile.grip == grip &&
-                profile.rangeBias == rangeBias
-            if (sameContext) {
-              sensitivityOverrides = profile.sensitivity
-              fireButtonOverride = profile.fireButtonSize
-            } else {
-              pendingLoadedOverride = profile.sensitivity to profile.fireButtonSize
-              if (allDevices.any { it.id == profile.deviceId }) {
-                selectedDeviceId = profile.deviceId
-              }
-              playstyle = profile.playstyle
-              grip = profile.grip
-              rangeBias = profile.rangeBias
-            }
-            activeTab = FireTuneTab.SENSITIVITY
-            scope.launch { snackbarHostState.showSnackbar("Loaded ${profile.name}") }
-          },
-          onCopyProfile = { profile ->
-            val text =
-              "${profile.name} (${profile.deviceLabel})\n" +
-                "General: ${profile.sensitivity.general} | Red Dot: ${profile.sensitivity.redDot} | " +
-                "2x: ${profile.sensitivity.scope2x} | 4x: ${profile.sensitivity.scope4x} | " +
-                "Sniper: ${profile.sensitivity.sniperScope} | Free Look: ${profile.sensitivity.freeLook}\n" +
-                "Fire Button: ${profile.fireButtonSize}% | DPI: ${profile.dpiValue}"
-            copyToClipboard(text, "Preset copied to clipboard")
-          },
-          onDeleteProfile = { id ->
-            val next = savedProfiles.filterNot { it.id == id }
-            savedProfiles = next
-            storage.saveSavedProfiles(next)
-          },
-        )
-
-        FireTuneTab.ADMIN -> AdminAccessScreen(
-          devices = allDevices,
-          requests = accessRequests,
-          users = authUsers,
-          currentAdminId = activeAuthUser.customId,
-          isRootAdmin = activeAuthUser.id == "root-admin" || activeAuthUser.id == "admin-root",
-          serverSyncEnabled = serverSyncEnabled,
-          onRefreshData = {
-            if (!serverSyncEnabled) {
-              accessRequests = storage.loadAccessRequests()
-              authUsers = storage.loadAuthUsers()
-              return@AdminAccessScreen null
-            }
-            val token = remoteSessionToken ?: return@AdminAccessScreen "Session expired. Sign in again."
-            val reqRes = FireTuneApi.fetchRequests(serverUrl, token)
-            val custRes = FireTuneApi.fetchCustomers(serverUrl, token)
-            if (reqRes is ApiResult.Error && reqRes.code == 401) {
-              remoteSessionToken = null
-              remoteSessionUser = null
-              return@AdminAccessScreen "Session expired. Please sign in again."
-            }
-            if (reqRes is ApiResult.Success) {
-              accessRequests = reqRes.data
-            }
-            if (custRes is ApiResult.Success) {
-              authUsers = custRes.data
-            }
-            when {
-              reqRes is ApiResult.Error -> reqRes.message
-              custRes is ApiResult.Error -> custRes.message
-              else -> null
-            }
-          },
-          onApproveRequest = { reqId ->
-            if (serverSyncEnabled) {
-              val token = remoteSessionToken ?: return@AdminAccessScreen "Session expired."
-              when (val res = FireTuneApi.decideRequest(serverUrl, token, reqId, "accept")) {
-                is ApiResult.Success -> {
-                  val updatedReq = res.data.first
-                  val newCust = res.data.second
-                  if (updatedReq != null) {
-                    accessRequests = accessRequests.map { if (it.id == reqId) updatedReq else it }
-                  }
-                  if (newCust != null) {
-                    authUsers = listOf(newCust) + authUsers
-                  }
-                  snackbarHostState.showSnackbar("Granted access")
-                  null
-                }
-                is ApiResult.Error -> res.message
-              }
-            } else {
-              val req = accessRequests.find { it.id == reqId } ?: return@AdminAccessScreen "Request not found."
-              val nowStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-              val nextReqs = accessRequests.map {
-                if (it.id == reqId) it.copy(status = RequestStatus.APPROVED, decidedAt = nowStr) else it
-              }
-              val alreadyUser = authUsers.any { it.email.equals(req.email, ignoreCase = true) }
-              val nextUsers = if (alreadyUser) authUsers else {
-                listOf(
-                  LocalAuthUser(
-                    id = "usr-${System.currentTimeMillis()}",
-                    email = req.email,
-                    customId = req.customId,
-                    displayName = req.displayName,
-                    role = AuthRole.USER,
-                    passwordHash = req.passwordHash,
-                    passwordSalt = req.passwordSalt,
-                    assignedDeviceId = req.requestedDeviceId,
-                    suspended = false,
-                    createdAt = nowStr,
-                  )
-                ) + authUsers
-              }
-              accessRequests = nextReqs
-              authUsers = nextUsers
-              storage.saveAccessRequests(nextReqs)
-              storage.saveAuthUsers(nextUsers)
-              snackbarHostState.showSnackbar("Granted access to ${req.email}")
-              null
-            }
-          },
-          onRejectRequest = { reqId ->
-            if (serverSyncEnabled) {
-              val token = remoteSessionToken ?: return@AdminAccessScreen "Session expired."
-              when (val res = FireTuneApi.decideRequest(serverUrl, token, reqId, "reject")) {
-                is ApiResult.Success -> {
-                  val updatedReq = res.data.first
-                  if (updatedReq != null) {
-                    accessRequests = accessRequests.map { if (it.id == reqId) updatedReq else it }
-                  }
-                  snackbarHostState.showSnackbar("Request rejected")
-                  null
-                }
-                is ApiResult.Error -> res.message
-              }
-            } else {
-              val nowStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-              val nextReqs = accessRequests.map {
-                if (it.id == reqId) it.copy(status = RequestStatus.REJECTED, decidedAt = nowStr) else it
-              }
-              accessRequests = nextReqs
-              storage.saveAccessRequests(nextReqs)
-              snackbarHostState.showSnackbar("Request rejected")
-              null
-            }
-          },
-          onCreateUser = { emailInput, customIdInput, displayNameInput, pwInput, devId, role ->
-            val cleanEmail = emailInput.trim().lowercase()
-            if (!LocalAuthCrypto.isValidEmail(cleanEmail)) {
-              return@AdminAccessScreen "Please enter a valid Email ID." to null
-            }
-            val minLen = if (role == AuthRole.ADMIN) 6 else 4
-            if (pwInput.length < minLen) {
-              return@AdminAccessScreen "Password must be at least $minLen characters." to null
-            }
-            val resolvedId = customIdInput.trim().lowercase().ifEmpty { LocalAuthCrypto.deriveCustomIdFromEmail(cleanEmail) }
-            if (serverSyncEnabled) {
-              val token = remoteSessionToken ?: return@AdminAccessScreen ("Session expired." to null)
-              if (role == AuthRole.ADMIN) {
-                return@AdminAccessScreen ("Create extra Admin accounts from the Web Admin Dashboard." to null)
-              }
-              when (
-                val res = FireTuneApi.createCustomer(
-                  baseUrl = serverUrl,
-                  token = token,
-                  email = cleanEmail,
-                  customId = resolvedId,
-                  displayName = displayNameInput.trim().ifEmpty { resolvedId },
-                  password = pwInput,
-                  deviceId = devId,
-                )
+              Spacer(Modifier.height(14.dp))
+              Text(
+                text = "You Are Offline",
+                color = TextPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+              )
+              Spacer(Modifier.height(8.dp))
+              Text(
+                text = webErrorMessage
+                  ?: "An active internet connection is required for Firebase Google login and live Admin sync. You can retry or launch the bundled offline web app.",
+                color = TextMuted,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                lineHeight = 19.sp,
+              )
+              Spacer(Modifier.height(22.dp))
+              Button(
+                onClick = {
+                  scope.launch { runStartupProbe(autoLaunchCustomTab = true) }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                  containerColor = OrangeAccent,
+                  contentColor = BgObsidian,
+                ),
+                contentPadding = PaddingValues(vertical = 13.dp),
               ) {
-                is ApiResult.Success -> {
-                  authUsers = listOf(res.data) + authUsers
-                  null to "Created user account for $cleanEmail"
-                }
-                is ApiResult.Error -> res.message to null
+                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Retry Connection", fontWeight = FontWeight.SemiBold)
               }
-            } else {
-              if (authUsers.any { it.email.equals(cleanEmail, ignoreCase = true) }) {
-                return@AdminAccessScreen "Account with this Email ID already exists." to null
+              Spacer(Modifier.height(10.dp))
+              OutlinedButton(
+                onClick = {
+                  webErrorMessage = null
+                  webTargetUrl = BUNDLED_WEB_URL
+                  screenMode = WrapperScreenMode.EMBEDDED_WEBVIEW
+                },
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, BorderSlate),
+                contentPadding = PaddingValues(vertical = 12.dp),
+              ) {
+                Icon(Icons.Rounded.Language, contentDescription = null, tint = OrangeSoft, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Open Bundled Offline App", color = TextPrimary)
               }
-              val salt = LocalAuthCrypto.generateSalt()
-              val hash = LocalAuthCrypto.hashPassword(pwInput, salt)
-              val nowStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-              val newUser = LocalAuthUser(
-                id = "usr-${System.currentTimeMillis()}",
-                email = cleanEmail,
-                customId = resolvedId,
-                displayName = displayNameInput.trim().ifEmpty { resolvedId },
-                role = role,
-                passwordHash = hash,
-                passwordSalt = salt,
-                assignedDeviceId = devId,
-                suspended = false,
-                createdAt = nowStr,
+            }
+          }
+        }
+      }
+
+      WrapperScreenMode.CUSTOM_TAB_HUB -> {
+        Column(
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+          verticalArrangement = Arrangement.Center,
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          BrandLogoMark(large = true)
+          Spacer(Modifier.height(8.dp))
+          Text(
+            text = "Chrome Custom Tabs Web Wrapper",
+            color = EmeraldAccent,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+          )
+          Spacer(Modifier.height(20.dp))
+          Surface(
+            color = SurfacePanel,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, BorderSlate),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(
+              modifier = Modifier.padding(20.dp),
+              verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              Text(
+                text = "Google Sign-In & Live Web App",
+                color = TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
               )
-              val nextUsers = listOf(newUser) + authUsers
-              authUsers = nextUsers
-              storage.saveAuthUsers(nextUsers)
-              null to "Created ${role.name.lowercase()} account for $cleanEmail"
+              Text(
+                text = "Your web app runs in full-screen Chrome Custom Tabs so Firebase Google login, real-time Firestore approvals, file uploads, and camera/gallery work cleanly without WebView auth restrictions.",
+                color = TextMuted,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+              )
+              Button(
+                onClick = { launchChromeCustomTab(context, PUBLIC_WEB_APP_URL) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                  containerColor = OrangeAccent,
+                  contentColor = BgObsidian,
+                ),
+                contentPadding = PaddingValues(vertical = 13.dp),
+              ) {
+                Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Open FF TUNE Studio", fontWeight = FontWeight.Bold)
+              }
+              OutlinedButton(
+                onClick = { launchChromeCustomTab(context, PUBLIC_ADMIN_URL) },
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, BorderSlate),
+                contentPadding = PaddingValues(vertical = 11.dp),
+              ) {
+                Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = OrangeSoft, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Open Admin Panel (/admin)", color = TextPrimary)
+              }
+              OutlinedButton(
+                onClick = {
+                  webTargetUrl = if (isOnline) PUBLIC_WEB_APP_URL else BUNDLED_WEB_URL
+                  screenMode = WrapperScreenMode.EMBEDDED_WEBVIEW
+                },
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, BorderSlate),
+                contentPadding = PaddingValues(vertical = 11.dp),
+              ) {
+                Icon(Icons.Rounded.Shield, contentDescription = null, tint = TextMuted, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Use Embedded WebView Mode", color = TextMuted)
+              }
             }
-          },
-          onToggleSuspend = { userId ->
-            if (serverSyncEnabled) {
-              val token = remoteSessionToken ?: return@AdminAccessScreen "Session expired."
-              val target = authUsers.find { it.id == userId } ?: return@AdminAccessScreen "User not found."
-              when (val res = FireTuneApi.toggleCustomerActive(serverUrl, token, userId, target.suspended)) {
-                is ApiResult.Success -> {
-                  authUsers = authUsers.map { if (it.id == userId) res.data else it }
-                  null
+          }
+        }
+      }
+
+      WrapperScreenMode.EMBEDDED_WEBVIEW -> {
+        Column(modifier = Modifier.fillMaxSize()) {
+          if (!isOnline) {
+            Surface(
+              color = Color(0xFF3F1D1D),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = "Offline mode — Firebase sync paused",
+                  color = Color(0xFFFCA5A5),
+                  fontSize = 11.sp,
+                  modifier = Modifier.weight(1f),
+                )
+                Text(
+                  text = "Retry",
+                  color = OrangeSoft,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier
+                    .clickable { scope.launch { runStartupProbe(autoLaunchCustomTab = true) } }
+                    .padding(start = 10.dp, top = 2.dp, bottom = 2.dp),
+                )
+              }
+            }
+          }
+
+          if (webLoadingProgress in 1..99) {
+            LinearProgressIndicator(
+              progress = { webLoadingProgress / 100f },
+              color = OrangeAccent,
+              trackColor = SurfacePanel,
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp),
+            )
+          }
+
+          val assetLoader = remember(context) {
+            WebViewAssetLoader.Builder()
+              .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+              .build()
+          }
+
+          AndroidView(
+            modifier = Modifier
+              .fillMaxWidth()
+              .weight(1f),
+            factory = { ctx ->
+              WebView(ctx).apply {
+                setBackgroundColor(AndroidColor.parseColor("#0B0E14"))
+                CookieManager.getInstance().setAcceptCookie(true)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+
+                settings.apply {
+                  javaScriptEnabled = true
+                  domStorageEnabled = true
+                  databaseEnabled = true
+                  allowFileAccess = true
+                  allowContentAccess = true
+                  loadWithOverviewMode = true
+                  useWideViewPort = true
+                  setSupportZoom(false)
+                  builtInZoomControls = false
+                  displayZoomControls = false
+                  mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                  mediaPlaybackRequiresUserGesture = false
                 }
-                is ApiResult.Error -> res.message
-              }
-            } else {
-              val nextUsers = authUsers.map {
-                if (it.id == userId) it.copy(suspended = !it.suspended) else it
-              }
-              authUsers = nextUsers
-              storage.saveAuthUsers(nextUsers)
-              null
-            }
-          },
-          onDeleteUser = { userId ->
-            if (serverSyncEnabled) {
-              val token = remoteSessionToken ?: return@AdminAccessScreen "Session expired."
-              when (val res = FireTuneApi.deleteCustomer(serverUrl, token, userId)) {
-                is ApiResult.Success -> {
-                  authUsers = authUsers.filterNot { it.id == userId }
-                  null
+
+                addJavascriptInterface(
+                  LuZydaNJsBridge(
+                    context = ctx,
+                    onOpenCustomTab = { targetUrl ->
+                      android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        launchChromeCustomTab(ctx, targetUrl)
+                      }
+                    },
+                  ),
+                  "LuZydaNAndroid",
+                )
+
+                webChromeClient = object : WebChromeClient() {
+                  override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    webLoadingProgress = newProgress
+                  }
+
+                  override fun onShowFileChooser(
+                    webView: WebView?,
+                    filePathCallback: ValueCallback<Array<Uri>>?,
+                    fileChooserParams: FileChooserParams?,
+                  ): Boolean {
+                    pendingFilePathCallback?.onReceiveValue(null)
+                    pendingFilePathCallback = filePathCallback
+                    val hasCamera = ContextCompat.checkSelfPermission(
+                      ctx,
+                      Manifest.permission.CAMERA,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasCamera) {
+                      openFileChooserWithOptionalCamera()
+                    } else {
+                      cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    }
+                    return true
+                  }
                 }
-                is ApiResult.Error -> res.message
-              }
-            } else {
-              val nextUsers = authUsers.filterNot { it.id == userId }
-              authUsers = nextUsers
-              storage.saveAuthUsers(nextUsers)
-              null
-            }
-          },
-          onUpdateAdminCredentials = { currentPw, nextAdminId, nextPw ->
-            val cleanId = nextAdminId.trim().lowercase()
-            if (cleanId.length < 3) {
-              return@AdminAccessScreen "Admin ID must be at least 3 characters." to null
-            }
-            if (nextPw.length < 6) {
-              return@AdminAccessScreen "New admin password must be at least 6 characters." to null
-            }
-            if (serverSyncEnabled) {
-              val token = remoteSessionToken ?: return@AdminAccessScreen ("Session expired." to null)
-              when (val res = FireTuneApi.updateAdminCredentials(serverUrl, token, currentPw, cleanId, nextPw)) {
-                is ApiResult.Success -> {
-                  remoteSessionToken = res.data.token
-                  remoteSessionUser = res.data.user
-                  null to "Admin credentials updated for @$cleanId."
+
+                setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+                  if (url.startsWith("http://") || url.startsWith("https://")) {
+                    try {
+                      val req = DownloadManager.Request(Uri.parse(url)).apply {
+                        setMimeType(mimeType)
+                        addRequestHeader("User-Agent", userAgent)
+                        val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                        setTitle(fileName)
+                        setDescription("Downloading $fileName")
+                        setNotificationVisibility(
+                          DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED,
+                        )
+                        setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+                      }
+                      val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+                      dm?.enqueue(req)
+                      Toast.makeText(ctx, "Downloading file...", Toast.LENGTH_SHORT).show()
+                    } catch (_: Exception) {
+                      launchChromeCustomTab(ctx, url)
+                    }
+                  }
                 }
-                is ApiResult.Error -> res.message to null
-              }
-            } else if (activeAuthUser.id == "root-admin") {
-              val rootCfg = adminConfig ?: return@AdminAccessScreen "No claimed admin credentials exist yet." to null
-              if (!LocalAuthCrypto.verifyPassword(currentPw, rootCfg.passwordSalt, rootCfg.passwordHash)) {
-                return@AdminAccessScreen "Current admin password is incorrect." to null
-              }
-              val salt = LocalAuthCrypto.generateSalt()
-              val hash = LocalAuthCrypto.hashPassword(nextPw, salt)
-              val updated = LocalAdminConfig(cleanId, hash, salt)
-              adminConfig = updated
-              storage.saveAdminConfig(updated)
-              null to "Admin credentials updated for @$cleanId."
-            } else {
-              val target = authUsers.find { it.id == activeAuthUser.id }
-                ?: return@AdminAccessScreen "Admin account not found." to null
-              if (!LocalAuthCrypto.verifyPassword(currentPw, target.passwordSalt, target.passwordHash)) {
-                return@AdminAccessScreen "Current admin password is incorrect." to null
-              }
-              val salt = LocalAuthCrypto.generateSalt()
-              val hash = LocalAuthCrypto.hashPassword(nextPw, salt)
-              val nextUsers = authUsers.map {
-                if (it.id == target.id) it.copy(customId = cleanId, passwordHash = hash, passwordSalt = salt) else it
-              }
-              authUsers = nextUsers
-              storage.saveAuthUsers(nextUsers)
-              null to "Admin credentials updated for @$cleanId."
-            }
-          },
-          onResetAdminClaim = { currentPw ->
-            if (serverSyncEnabled) {
-              val token = remoteSessionToken ?: return@AdminAccessScreen "Session expired."
-              when (val res = FireTuneApi.resetAdminClaim(serverUrl, token, currentPw)) {
-                is ApiResult.Success -> {
-                  remoteSessionToken = null
-                  remoteSessionUser = null
-                  remoteAdminConfigured = false
-                  null
+
+                webViewClient = object : WebViewClient() {
+                  override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                  ): WebResourceResponse? {
+                    val uri = request?.url ?: return null
+                    if (uri.host == "appassets.androidplatform.net") {
+                      return assetLoader.shouldInterceptRequest(uri)
+                    }
+                    return null
+                  }
+
+                  override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                  ): Boolean {
+                    val url = request?.url?.toString() ?: return false
+                    if (url.startsWith("intent://")) {
+                      return try {
+                        val intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME).apply {
+                          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        if (intent.resolveActivity(ctx.packageManager) != null) {
+                          ctx.startActivity(intent)
+                        } else {
+                          val fallbackUrl = intent.getStringExtra("browser_fallback_url")
+                          val pkg = intent.`package`
+                          when {
+                            !fallbackUrl.isNullOrBlank() -> launchChromeCustomTab(ctx, fallbackUrl)
+                            !pkg.isNullOrBlank() -> {
+                              val market = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("market://details?id=$pkg"),
+                              ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                              ctx.startActivity(market)
+                            }
+                          }
+                        }
+                        true
+                      } catch (_: Exception) {
+                        true
+                      }
+                    }
+
+                    if (
+                      url.startsWith("freefire://") ||
+                      url.startsWith("freefiremax://") ||
+                      url.startsWith("market://") ||
+                      url.startsWith("mailto:") ||
+                      url.startsWith("tel:")
+                    ) {
+                      try {
+                        val ext = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        ctx.startActivity(ext)
+                      } catch (_: Exception) {
+                        Toast.makeText(ctx, "App not installed on this device.", Toast.LENGTH_SHORT).show()
+                      }
+                      return true
+                    }
+
+                    val host = request.url?.host.orEmpty()
+                    val isInternal = host == "appassets.androidplatform.net" ||
+                      host == "pucuz999-svg.github.io"
+                    val isOAuth = url.contains("accounts.google.com") ||
+                      url.contains("__/auth/handler")
+
+                    if (isOAuth || !isInternal) {
+                      launchChromeCustomTab(ctx, url)
+                      return true
+                    }
+                    return false
+                  }
+
+                  override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?,
+                  ) {
+                    if (request?.isForMainFrame == true && webTargetUrl.startsWith("https://pucuz999-svg.github.io")) {
+                      webErrorMessage = error?.description?.toString()
+                        ?: "Could not reach FF TUNE web server."
+                      screenMode = WrapperScreenMode.OFFLINE_ERROR
+                    }
+                  }
                 }
-                is ApiResult.Error -> res.message
+
+                loadUrl(webTargetUrl)
+                webViewRef = this
               }
-            } else {
-              val rootCfg = adminConfig ?: return@AdminAccessScreen "No claimed admin credentials exist yet."
-              if (!LocalAuthCrypto.verifyPassword(currentPw, rootCfg.passwordSalt, rootCfg.passwordHash)) {
-                return@AdminAccessScreen "Current admin password is required to reset."
+            },
+            update = { wv ->
+              if (wv.url != webTargetUrl && webTargetUrl == BUNDLED_WEB_URL && wv.url?.startsWith("https://appassets.androidplatform.net") != true) {
+                wv.loadUrl(webTargetUrl)
               }
-              storage.clearAdminConfig()
-              storage.saveSessionUserId(null)
-              adminConfig = null
-              sessionUserId = null
-              null
-            }
-          },
-          onOpenCalibrationStudio = { activeTab = FireTuneTab.SENSITIVITY },
-        )
+            },
+          )
+        }
       }
     }
-  }
-
-  if (showCustomModal) {
-    CustomDeviceDialog(
-      onDismiss = { showCustomModal = false },
-      onSave = { newDevice ->
-        val next = listOf(newDevice) + customDevices
-        customDevices = next
-        storage.saveCustomDevices(next)
-        selectedDeviceId = newDevice.id
-        showCustomModal = false
-      },
-    )
-  }
-
-  if (showLaunchModal) {
-    LaunchGameDialog(
-      device = selectedDevice,
-      playstyle = playstyle,
-      calibration = calibration,
-      sensitivity = sensitivityOverrides,
-      fireButtonSize = fireButtonOverride,
-      appliedStepsCount = appliedStepsCount,
-      onCopySetup = {
-        val text = formatSetupAsText(
-          selectedDevice,
-          sensitivityOverrides,
-          fireButtonOverride,
-          calibration,
-          playstyle,
-          grip,
-        )
-        copyToClipboard(text, "Setup copied to clipboard")
-      },
-      onLaunchPackage = { pkg, name -> launchAndroidPackage(pkg, name) },
-      onDismiss = { showLaunchModal = false },
-    )
   }
 }

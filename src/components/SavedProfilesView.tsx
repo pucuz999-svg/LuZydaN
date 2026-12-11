@@ -35,13 +35,19 @@ export const SavedProfilesView: React.FC<SavedProfilesViewProps> = ({
   };
 
   const handleExportJson = () => {
-    const blob = new Blob([JSON.stringify(profiles, null, 2)], {
+    const json = JSON.stringify(profiles, null, 2);
+    const filename = `firetune-profiles-${new Date().toISOString().slice(0, 10)}.json`;
+    if (typeof window !== 'undefined' && window.LuZydaNAndroid?.saveTextFile) {
+      window.LuZydaNAndroid.saveTextFile(filename, json, 'application/json');
+      return;
+    }
+    const blob = new Blob([json], {
       type: 'application/json',
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `firetune-profiles-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
   };

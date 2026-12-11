@@ -30,8 +30,17 @@ export const LoginView: React.FC<LoginViewProps> = ({
     }
   }, [devices, selectedDeviceId]);
 
+  const isAndroidWrapper =
+    typeof window !== 'undefined' && Boolean(window.LuZydaNAndroid?.openGoogleLoginInCustomTab);
+
   const handleGoogleSignIn = async () => {
     setError(null);
+    if (isAndroidWrapper && window.LuZydaNAndroid?.openGoogleLoginInCustomTab) {
+      window.LuZydaNAndroid.openGoogleLoginInCustomTab(
+        'https://pucuz999-svg.github.io/LuZydaN/'
+      );
+      return;
+    }
     setSigningIn(true);
     try {
       const { user, profile } = await signInWithGoogle(selectedDeviceId, requestNote);

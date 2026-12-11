@@ -93,25 +93,59 @@ const BASE_NAV_ITEMS: {
 ];
 
 export default function App() {
-  const [pathname, setPathname] = useState<string>(() =>
-    typeof window !== 'undefined' ? window.location.pathname : '/'
-  );
+  const rawBaseUrl = import.meta.env.BASE_URL || '/';
+  const normalizedBase =
+    rawBaseUrl === './' ? '' : rawBaseUrl.replace(/\/+$/, '');
+
+  const resolveRouteState = useCallback(() => {
+    if (typeof window === 'undefined') return '/';
+    const { pathname: curPath, hash } = window.location;
+    if (
+      hash === '#/admin' ||
+      curPath === '/admin' ||
+      curPath.startsWith('/admin/') ||
+      curPath.endsWith('/admin') ||
+      curPath.includes('/admin/')
+    ) {
+      return '/admin';
+    }
+    return '/';
+  }, []);
+
+  const [pathname, setPathname] = useState<string>(() => resolveRouteState());
   const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
 
-  const navigateTo = useCallback((nextPath: string) => {
-    if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
-      window.history.pushState({}, '', nextPath);
-    }
-    setPathname(nextPath);
-  }, []);
+  const navigateTo = useCallback(
+    (nextPath: string) => {
+      if (typeof window !== 'undefined') {
+        if (rawBaseUrl === './') {
+          window.location.hash = nextPath === '/admin' ? '#/admin' : '';
+        } else {
+          const targetUrl =
+            nextPath === '/admin'
+              ? `${normalizedBase}/admin`
+              : `${normalizedBase || ''}/`;
+          if (window.location.pathname !== targetUrl) {
+            window.history.pushState({}, '', targetUrl);
+          }
+        }
+      }
+      setPathname(nextPath);
+    },
+    [normalizedBase, rawBaseUrl]
+  );
 
   useEffect(() => {
-    const onPopState = () => {
-      setPathname(window.location.pathname);
+    const onPopOrHash = () => {
+      setPathname(resolveRouteState());
     };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+    window.addEventListener('popstate', onPopOrHash);
+    window.addEventListener('hashchange', onPopOrHash);
+    return () => {
+      window.removeEventListener('popstate', onPopOrHash);
+      window.removeEventListener('hashchange', onPopOrHash);
+    };
+  }, [resolveRouteState]);
 
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<FirebaseUserProfile | null>(null);
