@@ -7,8 +7,7 @@ import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
   const basePath = process.env.VITE_BASE_PATH || '/';
-  const isAndroidBundle = process.env.VITE_ANDROID_BUNDLE === 'true';
-  const manifestBase = basePath === './' ? './' : basePath.endsWith('/') ? basePath : `${basePath}/`;
+  const manifestBase = basePath.endsWith('/') ? basePath : `${basePath}/`;
 
   return {
     base: basePath,
@@ -16,7 +15,6 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
-        disable: isAndroidBundle,
         registerType: 'autoUpdate',
         includeAssets: [
           'icon.svg',
