@@ -22,17 +22,17 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: '22'
-          cache: npm
+          package-manager-cache: false
 
       - name: Build bundled web app into Android assets
         env:
           VITE_BASE_PATH: ./
           VITE_ANDROID_BUNDLE: 'true'
         run: |
-          npm ci
+          npm install --no-audit --no-fund
           npm run build
           rm -rf app/src/main/assets/www
           mkdir -p app/src/main/assets/www
@@ -103,16 +103,20 @@ jobs:
           fi
 
       - name: Build Signed Release APK & AAB (when keystore secret is configured)
-        if: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
         shell: bash
         env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > my-upload-key.jks
-          export KEYSTORE_PATH="$PWD/my-upload-key.jks"
-          ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon --no-configuration-cache -Pkotlin.compiler.execution.strategy=in-process
-          rm -f my-upload-key.jks
+          if [ -n "${KEYSTORE_BASE64:-}" ] && [ -n "${STORE_PASSWORD:-}" ] && [ -n "${KEY_PASSWORD:-}" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            export KEYSTORE_PATH="$PWD/my-upload-key.jks"
+            ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon --no-configuration-cache -Pkotlin.compiler.execution.strategy=in-process
+            rm -f my-upload-key.jks
+          else
+            echo "Release keystore secrets not configured; skipping signed Release APK & AAB."
+          fi
 
       - name: Surface Gradle failure summary
         if: failure()
@@ -151,13 +155,13 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Release APK & AAB artifacts (if built)
-        if: ${{ hashFiles('app/build/outputs/apk/release/*.apk', 'app/build/outputs/bundle/release/*.aab') != '' }}
         uses: actions/upload-artifact@v7
         with:
           name: app-release-artifacts
           path: |
             app/build/outputs/apk/release/*.apk
             app/build/outputs/bundle/release/*.aab
+          if-no-files-found: ignore
 
       - name: Publish Debug APK to GitHub Releases
         uses: softprops/action-gh-release@v3
